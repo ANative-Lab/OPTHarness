@@ -1,0 +1,32 @@
+# Historical v4 Full comparison preset. Current Full defaults: /api/comparisons.
+algorithm: skillopt
+benchmark: gsm8k
+mode: full
+experiment_class: full
+data_source: public
+data_dir: data/full_v3
+model: glm-5.3-flash
+worker_model: glm-5.3-flash
+seed: 42
+train_samples: 32
+dev_samples: 32
+optimization_rounds: 3
+parallel_workers: 16
+temperature: 0.0
+worker_temperature: 0.3
+max_tokens: 8192
+worker_max_tokens: 8192
+thinking: null  # Preserve GLM's default mode; gateway capability may vary.
+timeout: 180
+retries: 2
+recovery_passes: 2
+max_api_requests: null
+max_total_tokens: null
+max_cost_usd: null
+reuse_baseline: true
+automatic_resume: true
+evaluation_version: optrsi-eval-v4
+algorithm_adapter_version: independent-v0.3
+optimization_profile: full-comparison-v1
+optimizer_seed: 42
+metric_reporting_version: benchmark-metrics-v1

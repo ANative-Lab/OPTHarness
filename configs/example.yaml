@@ -1,0 +1,12 @@
+algorithm: skillopt
+benchmark: searchqa
+model: local-heuristic
+seed: 42
+train_samples: 8
+dev_samples: 4
+test_samples: 8
+optimization_rounds: 1
+repetitions: 1
+temperature: 0.2
+max_tokens: 256
+timeout: 30

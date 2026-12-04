@@ -1,0 +1,27 @@
+.venv/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.egg-info/
+*.pyc
+.pytest_cache/
+runs/*.db
+runs/*.db-wal
+runs/*.db-shm
+runs/*.json
+runs/*.jsonl
+runs/*.stop
+runs/*.log
+node_modules/
+dist/
+
+.browser-deps/
+runs/locks/
+runs/model_smoke/
+
+# Downloaded source caches and generated experiment outputs
+data/
+data/native_extended_v1/.sources/
+runs/controlled_*/
+runs/controlled_*.log

@@ -1,0 +1,36 @@
+# Frozen before inspecting Test. All algorithms share this budget and executor.
+model: glm-5.3-flash
+worker_model: glm-5.3-flash
+algorithm_adapter_version: independent-v0.5
+executor_version: miniagent-resources-v1
+harness_version: final-answer-v1
+evaluation_version: optrsi-eval-v5
+benchmark_scoring_version: benchmark-scoring-v5
+optimization_profile: comparison-v3
+mode: pilot
+experiment_class: pilot
+data_source: public
+split_policy: upstream-train-holdout-v1
+seed: 42
+optimizer_seed: 42
+train_samples: 3
+dev_samples: 3
+test_samples: 3
+optimization_rounds: 1
+max_optimizer_calls: 32
+max_api_requests: 80
+max_total_tokens: 300000
+temperature: 0
+worker_temperature: 0.3
+max_tokens: 8192
+worker_max_tokens: 8192
+thinking: disabled
+parallel_workers: 3
+timeout: 300
+retries: 1
+recovery_passes: 1
+reuse_baseline: true
+unchanged_snapshot_policy: reuse-baseline
+
+# Same frozen doubling schedule for every Target and Worker request.
+max_output_tokens: 32768

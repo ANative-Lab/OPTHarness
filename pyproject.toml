@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "optrsi"
+version = "0.1.0"
+description = "Independent RSI algorithm evaluation and visualization platform"
+requires-python = ">=3.10"
+dependencies = ["PyYAML>=6.0", "jsonschema>=4.18"]
+
+[project.optional-dependencies]
+data = ["pyarrow>=18"]
+math = ["math-verify[antlr4_13_2]==0.9.0"]
+web = ["fastapi>=0.110", "uvicorn>=0.27"]
+test = ["pytest>=8", "httpx>=0.27", "fastapi>=0.110"]
+browser = ["playwright>=1.48"]
+claude = ["claude-agent-sdk==0.2.189"]
+
+[project.scripts]
+optrsi = "optrsi.cli.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+optrsi = ["py.typed", "skills/**/*", "out_harness/pi_sdk/*.mjs", "out_harness/pi_sdk/package.json"]

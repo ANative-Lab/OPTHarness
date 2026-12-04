@@ -1,0 +1,98 @@
+"""Evaluate the Test split of an experiment config with a composed Harness per question."""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+from time import perf_counter
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from optrsi.agents import AgentRuntime
+from optrsi.benchmarks import get_benchmark
+from optrsi.benchmarks.context import hydrate_contexts
+from optrsi.core import AgentSnapshot
+from optrsi.experiments.runner import load_config, make_client
+from optrsi.harness.composer import compose
+from optrsi.harness.mechanism_registry import MechanismRegistry
+from optrsi.models import OpenAICompatibleClient
+from optrsi.storage import Store
+
+
+def load_test_samples(config, benchmark):
+    mode = config["mode"]
+    source = config.get("data_source", "fixture")
+    data_dir = config.get("data_dir", "data")
+    if mode == "full" and source != "public":
+        raise ValueError("Full requires public data")
+    samples = benchmark.load(mode=mode, data_dir=data_dir, data_source=source)
+    seed = config["seed"]
+    test_count = config["test_samples"]
+    if mode == "full" and config.get("optimization_profile") != "comparison-v3":
+        test = samples
+    elif mode == "full" or config.get("split_policy") == "upstream-train-holdout-v1":
+        _, _, test = benchmark.split(samples, 0, 0, test_count, seed)
+    else:
+        _, _, test = benchmark.split(
+            samples, config["train_samples"], config["dev_samples"], test_count, seed,
+        )
+    if not test:
+        raise ValueError("Test split must not be empty")
+    if len({sample.id for sample in test}) != len(test):
+        raise ValueError("Duplicate sample IDs in Test split")
+    if config["harness_version"] == "provided-context-v2":
+        _, _, test, _ = hydrate_contexts(benchmark.name, [], [], test, data_dir)
+    return test
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", required=True, help="Experiment configuration (.yaml, .yml or .json)")
+    args = parser.parse_args(argv)
+    config = load_config(args.config, {"out_harness": None})
+    composer_name = (config.get("composer_model", os.getenv("OPTRSI_COMPOSER_MODEL")) or "").strip()
+    if not composer_name:
+        parser.error("Set composer_model in the config or OPTRSI_COMPOSER_MODEL in the environment")
+
+    benchmark = get_benchmark(config["benchmark"], config["benchmark_scoring_version"])
+    benchmark.input_harness = config["harness_version"]
+    test = load_test_samples(config, benchmark)
+    registry = MechanismRegistry.with_builtins()
+    composer = OpenAICompatibleClient(
+        model=composer_name, timeout=config["timeout"], retries=config["retries"],
+    )
+    composed_configs = {}
+
+    def config_for_sample(sample):
+        if sample.id not in composed_configs:
+            composed_configs[sample.id] = compose(sample, registry, model=composer)
+        return composed_configs[sample.id]
+
+    resources = {"benchmark": benchmark.name}
+    if config.get("executor_version"):
+        resources["executor_version"] = config["executor_version"]
+    snapshot = AgentSnapshot("Answer the question concisely and accurately.", resources=resources)
+
+    started = perf_counter()
+    with Store(config.get("db_path", "runs/optrsi.db")) as store:
+        agent = AgentRuntime(
+            make_client(config), snapshot, store=store, mechanism_registry=registry,
+            config_for_sample=config_for_sample,
+        )
+        agent.parallel_workers = int(config["parallel_workers"])
+        result = agent.evaluate(benchmark, test)
+    report = {
+        "config": args.config,
+        "benchmark": benchmark.name,
+        "split": "test",
+        "composer_model": composer_name,
+        "runtime_seconds": perf_counter() - started,
+        **result,
+    }
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
