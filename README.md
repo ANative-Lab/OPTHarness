@@ -2,24 +2,50 @@
 
 OPTRSI 是一个用于运行和比较 RSI（Recursive Self-Improvement）算法的实验平台。后端使用 Python、FastAPI 和 SQLite 管理实验、模型调用与结果；网页提供算法排行榜、实验监控、比较配置及实验分析。项目包含 GEPA、SkillOpt、ReasoningBank、OPRO、EvoPrompt 等算法，以及 GSM8K、SearchQA、HotpotQA、TriviaQA、MuSiQue 和 MATH 基准。
 
+可以先安装依赖并启动网页，再配置在线模型和实验数据。查看网页、检查健康接口和运行下面的离线示例不需要 API Key；运行在线实验需要对应的模型权限，标准 Pilot / Full 实验还需要完整的基准数据及 manifest。
+
 ## 环境要求
 
 - Python 3.10 或更高版本（建议 Python 3.11/3.12）。
-- Git 可选；Node.js 仅用于 Vite 前端开发/构建，版本需满足 `web/package.json` 中 Vite 版本的要求。运行已包含的网页不需要 Node.js。
+- Linux、macOS 或 Windows 的 WSL2 环境。当前实验执行器依赖 Unix 的 `fcntl` 模块，不支持直接在原生 Windows Python 中运行；Windows 用户请在 WSL2 终端执行下文的 Bash 命令。
+- 使用 Git 克隆和贡献代码时需要安装 Git；下载源码压缩包后仅运行项目不需要 Git。
+- 运行仓库自带的静态网页不需要 Node.js。使用可选的 Vite 开发/构建流程时，需要满足实际安装的 Vite 版本要求；`web/package.json` 当前使用 `latest`，未固定前端依赖版本。
 - 调用在线模型需要可访问的兼容 OpenAI API 服务和对应 API Key。
 
-## 安装
+## 获取代码与安装
 
-在项目根目录运行：
+这是私有仓库，需要先接受协作邀请，并为 Git 配置有仓库访问权限的 GitHub 账号。然后克隆代码：
+
+```bash
+git clone https://github.com/ANative-Lab/OPTRSI.git
+cd OPTRSI
+```
+
+如果已经克隆，请直接进入自己的项目根目录，无需再次下载。创建虚拟环境并安装网页运行依赖：
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
+python -m pip install -e '.[web]'
+```
+
+`-e` 表示可编辑安装，修改 Python 源码后无需重新安装包，但运行中的服务需要重启。按实际用途添加可选依赖：
+
+| 用途 | 安装命令 |
+| --- | --- |
+| 准备 Parquet 格式的基准数据 | `python -m pip install -e '.[data]'` |
+| MATH 数学等价评分 | `python -m pip install -e '.[math]'` |
+| 运行测试 | `python -m pip install -e '.[test]'` |
+| Claude Code 外部 Harness | `python -m pip install -e '.[claude]'` |
+
+也可以一次安装网页、数据处理、MATH 和测试依赖：
+
+```bash
 python -m pip install -e '.[web,data,math,test]'
 ```
 
-Windows PowerShell 可用 `.venv\\Scripts\\Activate.ps1` 激活环境。若只使用 GSM8K、SearchQA、HotpotQA、TriviaQA，可省略 `math`；若不运行测试，可省略 `test`。
+若 Linux 提示无法创建虚拟环境或缺少 `ensurepip`，请先通过系统包管理器安装当前 Python 版本对应的 `venv` 支持，再重试。
 
 ## 配置模型服务
 
@@ -27,11 +53,29 @@ Windows PowerShell 可用 `.venv\\Scripts\\Activate.ps1` 激活环境。若只�
 cp .env.example .env
 ```
 
-编辑 `.env`，设置服务地址和密钥。至少配置 `OPTRSI_BASE_URL` 与 `OPTRSI_API_KEY`；默认模型为 `glm-5.3-flash`。同一密钥适用于使用该服务的 GLM、DeepSeek、Qwen、Kimi 模型。Claude、Gemini、GPT 模型需要分别设置 `OPTRSI_CLAUDE_API_KEY`、`OPTRSI_GEMINI_API_KEY`、`OPTRSI_CODEX_API_KEY`，并按服务商要求设置相应 API 地址。智能分析可单独使用 `OPTRSI_QUERY_API_KEY` 和 `OPTRSI_QUERY_BASE_URL`；未设置时会复用默认 API 配置。
+如果已有 `.env`，请直接编辑，避免复制模板覆盖本地设置。默认模板使用 AOK 兼容接口，目标模型与优化模型均为 `glm-5.3-flash`，智能分析模型为 `qwen3.8-flash`。使用默认模型时至少配置：
+
+```dotenv
+OPTRSI_BASE_URL=https://aokapi.com/v1
+OPTRSI_API_KEY=替换为你自己的密钥
+OPTRSI_TARGET_MODEL=glm-5.3-flash
+OPTRSI_WORKER_MODEL=glm-5.3-flash
+```
+
+模型标识必须是服务商实际支持且账号有权访问的名称。当前模型目录按下表选择密钥；这些名称和密钥分组属于本项目的接口配置，不代表不同服务商的密钥可以通用：
+
+| 模型分组 | 密钥环境变量 |
+| --- | --- |
+| GLM、DeepSeek、Qwen、Kimi | `OPTRSI_API_KEY` |
+| Claude | `OPTRSI_CLAUDE_API_KEY` |
+| Gemini | `OPTRSI_GEMINI_API_KEY` |
+| GPT | `OPTRSI_CODEX_API_KEY` |
+
+这些模型默认共用 `OPTRSI_BASE_URL`，代码未提供按模型分组命名的独立地址环境变量。实验配置可通过 `base_url` 和 `worker_base_url` 分别覆盖目标模型和优化模型的地址。智能分析可单独使用 `OPTRSI_QUERY_API_KEY` 和 `OPTRSI_QUERY_BASE_URL`；未设置时复用默认 API 配置。
 
 不要提交真实的 `.env` 或将密钥写进配置文件、实验配置或代码。`.env.example` 中不含凭据。修改环境变量后需重启服务。模型服务不可达、密钥无效或账户额度不足时，网页仍可打开，但在线实验/分析请求会失败。
 
-常用设置：`OPTRSI_TARGET_MODEL`、`OPTRSI_WORKER_MODEL`、`OPTRSI_QUERY_MODEL` 用于指定默认模型；`OPTRSI_TIMEOUT`、`OPTRSI_MAX_TOKENS` 控制请求；`OPTRSI_EXPERIMENT_WORKERS`、`OPTRSI_CUSTOM_WORKERS` 控制后台实验并发。详见 `.env.example` 和 [API 说明](docs/API.md)。
+项目会自动读取根目录的 `.env`，已有进程环境变量优先。`OPTRSI_TARGET_MODEL`、`OPTRSI_WORKER_MODEL`、`OPTRSI_QUERY_MODEL` 指定默认模型；`OPTRSI_EXPERIMENT_WORKERS`、`OPTRSI_CUSTOM_WORKERS` 控制后台实验并发。请求超时和输出长度还受实验配置中的 `timeout`、`max_tokens`、`worker_max_tokens` 等字段控制，不应只依赖 `.env` 中的同名设置。详见 [.env.example](.env.example) 和 [API 说明](docs/API.md)。
 
 ## 启动
 
@@ -42,7 +86,30 @@ source .venv/bin/activate
 optrsi web --host 127.0.0.1 --port 8773
 ```
 
-浏览器访问 <http://127.0.0.1:8773>；健康检查地址为 <http://127.0.0.1:8773/api/health>。先完成依赖安装和 `.env` 配置，再启动后端。按 `Ctrl+C` 停止服务。SQLite 数据库和新运行记录保存在 `runs/`，首次启动会自动创建数据库。
+浏览器访问 <http://127.0.0.1:8773>；健康检查地址为 <http://127.0.0.1:8773/api/health>，正常响应包含 `"ok": true`。按 `Ctrl+C` 停止服务。SQLite 数据库和新运行记录默认保存在 `runs/`，首次启动会自动创建数据库。健康检查成功说明服务已启动，不代表模型接口和实验数据已经可用。
+
+在远程服务器运行时，请通过编辑器端口转发或 SSH 转发在自己的浏览器访问。使用 WSL2 时可先尝试从 Windows 浏览器访问上述地址；如果未启用 localhost 转发，再配置端口转发。命令中显式指定了 `8773`；省略 `--port` 时，CLI 默认端口为 `8000`。
+
+### 无需密钥的离线检查
+
+以下命令列出已注册算法和基准：
+
+```bash
+optrsi algorithms list
+optrsi benchmarks list
+```
+
+还可以使用内置 fixture 和本地启发式模型运行一次流程检查，无需下载数据，也不会调用在线模型：
+
+```bash
+OPTRSI_TARGET_MODEL=local-heuristic OPTRSI_WORKER_MODEL=local-heuristic \
+  optrsi experiment run --algorithm skillopt --benchmark searchqa \
+  --mode pilot --data-source fixture
+```
+
+该示例会在 `runs/` 中生成记录，用于检查实验流程；结果不用于衡量真实模型或算法效果。
+
+### 可选的前端开发
 
 前端已经以静态文件形式包含在 `web/`，普通使用无需单独启动。可选的 Vite 开发服务器：
 
@@ -52,29 +119,41 @@ npm install
 npm run dev
 ```
 
-它会把 `/api` 请求代理至 `http://127.0.0.1:8773`；可通过 `OPTRSI_DEV_API_URL` 指定后端地址。生产网页仍由 FastAPI 提供。
+它会把 `/api` 请求代理至 `http://127.0.0.1:8773`，因此后端也需要保持运行。访问 Vite 在终端打印的开发地址；可在启动 Vite 前通过 `OPTRSI_DEV_API_URL` 指定后端地址。前端修改不需要使用 Vite 才能生效，仓库中的静态网页仍由 FastAPI 直接提供。
 
 ## 数据与实验
 
 使用 Claude Code Harness 对比现有实验：见 [外部 Harness 接入与运行](docs/EXTERNAL_HARNESS.md)。入口复用现有实验配置、Benchmark、算法及 `.env` 模型调用。
 
-六个基准需要各自的 Train 池和留出集。当前交付包已包含运行所需数据；MuSiQue 使用公开 Dev 留出集，MATH 使用其公开测试集，均不代表隐藏测试集。执行真实实验会产生外部模型费用，并受供应商速率、上下文和账户限制影响。开始大规模运行前请先在网页使用较小的 Pilot 配置验证模型连通性。
+**Git 克隆不包含实验数据。** 当前 `.gitignore` 排除了 `data/`，仓库中没有已跟踪的数据文件；不能把“源码已下载”视为“标准实验已经可以运行”。内置的小型 fixture 在 Python 源码中，可用于上面的离线检查。
 
-若数据文件缺失或要重新准备，按需运行：
+标准 Pilot / Full 实验需要各自的 Train 池、留出集和匹配的 manifest。默认目录如下：
+
+| 基准 | 默认数据目录 |
+| --- | --- |
+| GSM8K、SearchQA、HotpotQA | `data/native_v1/` |
+| TriviaQA | `data/native_v2/` |
+| MuSiQue、MATH | `data/native_extended_v1/` |
+
+现有数据准备入口及其前提：
+
+- `scripts/prepare_native_data.py`：GSM8K、SearchQA、HotpotQA 依赖已有的 `data/full_v3/<benchmark>.jsonl`，GSM8K 还依赖 `data/gsm8k_train.jsonl`。TriviaQA 分支引用的 `prepare_triviaqa_questions.py` 当前未包含在仓库中。因此，这个脚本目前不能从干净克隆完整重建四个原生基准。
+- `scripts/prepare_extended_data.py`：从 Hugging Face 下载 MuSiQue / MATH 数据，生成对应文件及 manifest；需要先安装 `.[data]`，MATH 评分另需 `.[math]`。可指定需要准备的基准：
 
 ```bash
-python scripts/prepare_native_data.py
-python scripts/prepare_extended_data.py
+python scripts/prepare_extended_data.py --benchmarks musique math
 ```
 
-这些脚本会从 Hugging Face 下载公开数据，可能需要较长时间和网络访问。基准数据来源及评价限制见 [基准说明](docs/BENCHMARKS.md) 与 [限制](docs/LIMITATIONS.md)。
+如需运行缺少准备材料的标准基准，请先向维护者获取匹配的数据与 manifest，或补齐数据准备流程。不要手工修改 manifest 来绕过校验。下载公开数据可能需要较长时间和网络访问。
+
+MuSiQue 使用公开 Dev 留出集，MATH 使用公开 Test，均不代表隐藏测试集。执行真实实验会产生外部模型费用，并受供应商速率、上下文和账户限制影响。数据就绪后，建议先用较小的 Pilot 配置检查模型连通性，再运行大规模实验。基准数据来源及评价限制见 [基准说明](docs/BENCHMARKS.md) 与 [限制](docs/LIMITATIONS.md)。
 
 ## 目录
 
 - `src/optrsi/`：算法、Benchmark、模型客户端、实验执行、存储和 HTTP API。
 - `web/`：网页 HTML、CSS、JavaScript 及可选 Vite 开发入口。
 - `configs/`：实验配置模板。
-- `data/`：版本化基准数据及准备脚本所需数据。
+- `data/`：本地下载或准备的基准数据，不随 Git 克隆提供。
 - `scripts/`：公开数据准备工具。
 - `tests/`：后端与网页/API 相关测试。
 - `docs/`：API、架构、算法、Benchmark 与限制说明。
@@ -82,14 +161,35 @@ python scripts/prepare_extended_data.py
 
 ## 测试与排障
 
+安装测试依赖后，在项目根目录运行：
+
 ```bash
-pytest
+python -m pytest
 ```
 
+- `optrsi: command not found`：确认已激活 `.venv`，并在同一环境中执行过可编辑安装。
+- Windows 提示缺少 `fcntl`：改用 WSL2 中的 Python 环境。
 - 网页显示 API 未连接：确认后端进程已启动，并访问 `/api/health` 检查服务状态及端口。
-- 创建实验时提示数据缺失/清单校验失败：确认从项目根目录启动；运行对应数据准备脚本。不要手动编辑数据或 manifest。
+- 创建实验时提示数据缺失/清单校验失败：确认从项目根目录启动，并按“数据与实验”检查所需文件和准备材料；仅安装 Python 依赖不会生成数据。
 - 模型请求报认证或连接错误：核对 `.env` 中 API 地址、密钥、模型权限和账户额度，然后重启后端。
-- 修改 Python 源码后确认当前虚拟环境安装了项目：在根目录重新执行 `python -m pip install -e '.[web,data,math,test]'`。
+- 修改 Python 源码后未生效：确认服务使用的是当前虚拟环境和本仓库的可编辑安装，然后重启服务。依赖声明变更后需重新安装相应依赖。
 - SQLite 被锁定：确认没有其他项目进程同时写入同一 `runs/optrsi.db`；可用 `OPTRSI_DB_PATH` 指向独立数据库文件。
+
+## 贡献代码
+
+接受仓库邀请且具有写入权限后，可以将修改推送到本仓库的独立分支，再发起 Pull Request：
+
+```bash
+git switch main
+git pull --ff-only origin main
+git switch -c your-name/describe-change
+# 编辑文件并完成相关检查后，只添加本次修改涉及的文件
+git add README.md
+git diff --cached
+git commit -m "docs: improve setup instructions"
+git push -u origin your-name/describe-change
+```
+
+以上是修改 README 的示例；修改其他文件时，请替换分支名、文件路径和提交说明。随后在 GitHub 中以 `main` 为目标分支创建 Pull Request，说明修改原因和验证结果，供维护者审阅合并。提交前检查暂存内容，避免包含真实密钥、本地数据和实验输出。
 
 算法与平台细节见 [架构](docs/ARCHITECTURE.md)、[算法说明](docs/ALGORITHMS.md) 和 [API](docs/API.md)。
