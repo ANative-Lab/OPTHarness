@@ -257,7 +257,7 @@ def _execute(cfg,storage,run_id):
         def make_agent(snapshot):
             if external_class:
                 return external_class(model, snapshot, settings=cfg)
-            return AgentRuntime(model, snapshot, **agent_options)
+            return AgentRuntime(model, snapshot, run_id=run_id, **agent_options)
         if composer_model:
             with storage.lock:
                 obsolete = storage.conn.execute(
@@ -360,9 +360,11 @@ def _execute(cfg,storage,run_id):
         resources={'benchmark':benchmark.name}
         if cfg.get('executor_version'):resources['executor_version']=cfg['executor_version']
         snapshot=AgentSnapshot('Answer the question concisely and accurately.','',0,resources)
+        fixed_memory = harness_config is not None and harness_config.mechanisms['memory'] == 'memory'
+        reuse_baseline = cfg.get('reuse_baseline', False) and not composer_model and not fixed_memory
         def run_phase(agent,phase,phase_samples):
             check_cancel(); cached_ok={r['sample_id']:r for r in storage.predictions_for(run_id,phase) if resolved_prediction(r)}
-            if phase=='baseline' and cfg.get('reuse_baseline',False) and not composer_model:
+            if phase=='baseline' and reuse_baseline:
                 sources=storage.conn.execute("SELECT run_id FROM experiments WHERE protocol_key=? AND run_id<>? ORDER BY created_at",(protocol_key,run_id)).fetchall()
                 for source_run in sources:
                     for row in storage.predictions_for(source_run[0],'baseline'):
@@ -391,7 +393,7 @@ def _execute(cfg,storage,run_id):
             rows={r['sample_id']:r for r in storage.predictions_for(run_id,phase)}
             return _score_rows(benchmark,phase_samples,rows.values())
         baseline_agent=make_agent(snapshot); baseline_agent.parallel_workers=int(cfg['parallel_workers'])
-        if cfg['evaluation_version']=='optrsi-eval-v5' and cfg.get('reuse_baseline') and not composer_model:
+        if cfg['evaluation_version']=='optrsi-eval-v5' and reuse_baseline:
             # One shared baseline per frozen protocol, including concurrent jobs.
             directory=storage.path.parent/'locks';directory.mkdir(exist_ok=True)
             with (directory/('baseline-'+protocol_key+'.lock')).open('a') as handle:
@@ -439,7 +441,13 @@ def _execute(cfg,storage,run_id):
             storage.checkpoint(run_id,'optimizer',checkpoint); storage.event(run_id,'optimizer_checkpoint',{'snapshot_key':key,'snapshot_changed':opt.before.to_dict()!=opt.after.to_dict(),'trajectory':opt.trajectory})
         final_agent=make_agent(opt.after); final_agent.parallel_workers=int(cfg['parallel_workers'])
         unchanged=all(getattr(opt.before,k)==getattr(opt.after,k) for k in ('system_prompt','skill','resources'))
-        if cfg['evaluation_version']=='optrsi-eval-v5' and cfg['unchanged_snapshot_policy']=='reuse-baseline' and unchanged:
+        test_uses_memory = fixed_memory or any(
+            row.get('harness_config', {}).get('mechanisms', {}).get('memory') == 'memory'
+            for row in baseline['rows']
+        )
+        reuse_final = (cfg['evaluation_version']=='optrsi-eval-v5'
+                       and cfg['unchanged_snapshot_policy']=='reuse-baseline' and unchanged and not test_uses_memory)
+        if reuse_final:
             for row in baseline['rows']:
                 stored=dict(row,cached_from_phase='baseline',requests=0,input_tokens=0,output_tokens=0,retries=0)
                 storage.save_prediction(run_id,'optimized-'+checkpoint['snapshot_key'],stored)
@@ -486,7 +494,7 @@ def _execute(cfg,storage,run_id):
             result['composer_failed_tasks'] = composer_failed_tasks
             result['completed_tasks'] -= composer_failed_tasks
         result['snapshot_changed']=any(getattr(opt.before,k)!=getattr(opt.after,k) for k in ('system_prompt','skill','resources'))
-        result['comparison']['test_sampling']='baseline reused for unchanged snapshot' if cfg['evaluation_version']=='optrsi-eval-v5' and unchanged and cfg['unchanged_snapshot_policy']=='reuse-baseline' else 'independent final Test calls'
+        result['comparison']['test_sampling']='baseline reused for unchanged snapshot' if reuse_final else 'independent final Test calls'
         result['comparison']['snapshot_changed']=result['snapshot_changed']
         from .diagnostics import optimization_diagnostics
         result['optimization_diagnostics']=optimization_diagnostics(result)

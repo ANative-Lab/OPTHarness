@@ -19,6 +19,7 @@ from optrsi.storage.store import Store
 from optrsi.storage.tool import Tool, ToolInfo
 from optrsi.tools.delegate_subagent import TOOL_ID as DELEGATE_TOOL_ID, create_delegate_subagent_tool
 from optrsi.tools.skill import get_skill, get_skill_info
+from optrsi.tools.memory import save_memory
 
 
 if TYPE_CHECKING:
@@ -50,6 +51,8 @@ class ExecutionContext:
     plan: str | None = None
     plan_written: bool = False
     memory_processed: bool = False
+    memory_scope: str = ""
+    result: LoopResult | None = None
     next_model_messages: list[dict[str, str]] = field(default_factory=list)
     model_view: list[dict[str, str]] | None = None
     model_view_seq: int = 0
@@ -267,6 +270,10 @@ class ExecutionContext:
             return tool.handler(**arguments)
         finally:
             self.check_runtime_limit()
+
+    def write_memory(self, arguments: dict) -> str:
+        self._count_tool_call()
+        return save_memory(self.store.memory, self.memory_scope, self.state.session_id, **arguments)
 
     def dispatch_subtasks(self, tasks: list[str]) -> list[dict[str, str]]:
         self.check_runtime_limit()

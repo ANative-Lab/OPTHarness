@@ -444,7 +444,7 @@ def test_plan_failure_returns_failed_result_and_counts_known_usage(store, monkey
 
 def test_memory_hook_injects_hits_only_into_first_model_request(store):
     store.memory.save_memory("For arithmetic, calculate carefully.")
-    model = ScriptedModel([response('get_tool_info("add")'), response('finish("3")')])
+    model = ScriptedModel([response('get_tool_info("add")'), response('finish("3")'), response('skip("")')])
     settings = config()
     settings.mechanisms["memory"] = "memory"
     result = HarnessEngine(model, AgentSnapshot("Solve"), store).run(
@@ -465,7 +465,7 @@ def test_memory_search_failure_ends_task_and_calls_on_end(store, monkeypatch):
     settings.mechanisms["memory"] = "memory"
     original_search = store.memory.search_memory
 
-    def fail_search(query, k=5, tags=None):
+    def fail_search(query, k=5, tags=None, *, scope=""):
         raise RuntimeError("storage unavailable")
 
     monkeypatch.setattr(store.memory, "search_memory", fail_search)
@@ -493,7 +493,7 @@ def test_memory_search_failure_ends_task_and_calls_on_end(store, monkeypatch):
 
 def test_memory_hook_injects_independent_system_message_for_direct(store):
     store.memory.save_memory("arithmetic tasks should be checked carefully")
-    model = ScriptedModel(["3"])
+    model = ScriptedModel(["3", response('skip("")')])
     settings = config()
     settings.mechanisms["loop"] = "direct"
     settings.mechanisms["memory"] = "memory"
@@ -505,6 +505,125 @@ def test_memory_hook_injects_independent_system_message_for_direct(store):
     assert result.answer == "3"
     assert len(memory_messages) == 1 and memory_messages[0]["role"] == "system"
     assert all(event.type != "memory" for event in store.session.read_events(result.state.session_id))
+
+
+def memory_action(condition):
+    body = f"适用条件: {condition}\n建议行动: check units\n依据: observed mismatch"
+    return response(f"save_memory({json.dumps({'content': body})})")
+
+
+def test_subagent_and_parent_write_independently_at_end(store):
+    settings = config()
+    settings.mechanisms.update(memory="memory", multi_agent="embedded_subagent")
+    model = ScriptedModel([
+        response('delegate_subagent({"task":"arithmetic"})'), response('finish("3")'),
+        memory_action("arithmetic"), response('finish("3")'), memory_action("algebra"),
+    ])
+    result = HarnessEngine(model, AgentSnapshot("Solve"), store, memory_scope="train").run(
+        Sample("s", "algebra", "3"), settings,
+    )
+    assert result.answer == "3" and result.usage.requests == 5
+    assert result.state.tool_call_count == 2  # delegate + parent's own write
+    assert store.memory.search_memory("how to solve algebra?", scope="train")
+    assert store.memory.search_memory("arithmetic", scope="train")
+    assert not store.memory.search_memory("arithmetic", scope="validation")
+    assert not store.memory.search_memory("mismatch", scope="train")
+    events = store.session.read_events(result.state.session_id)
+    assert events[-1].content.startswith("Observation: memory_id=")
+    assert "arithmetic" not in events[-2].content
+
+
+@pytest.mark.parametrize("review, tool_limit, count, reason", [
+    (memory_action("arithmetic"), 0, 0, "Maximum tool calls"),
+    (response('save_memory({"content":"incomplete"})'), 1, 1, "non-empty line"),
+    (RuntimeError("model unavailable"), 1, 0, "model unavailable"),
+])
+def test_memory_review_failure_preserves_scored_answer(store, review, tool_limit, count, reason):
+    settings = config(max_tool_calls=tool_limit)
+    settings.mechanisms.update(loop="direct", memory="memory")
+    agent = AgentRuntime(ScriptedModel(["3", review]), config=settings, store=store)
+    row = agent.evaluate(get_benchmark("gsm8k"), [Sample("s", "q", "3")])["rows"][0]
+    assert row["score"] == 1 and row["error"] is None and row["tool_call_count"] == count
+    event = store.session.read_events(row["session_id"])[-1]
+    assert event.type == "memory_error" and reason in event.content
+
+
+def test_memory_storage_failure_preserves_answer(store, monkeypatch):
+    def fail_write(*args, **kwargs):
+        raise RuntimeError("cannot write memory")
+
+    monkeypatch.setattr(store.memory, "save_memory", fail_write)
+    settings = config()
+    settings.mechanisms.update(loop="direct", memory="memory")
+    model = ScriptedModel(["3", memory_action("arithmetic")])
+    agent = AgentRuntime(model, config=settings, store=store)
+    row = agent.evaluate(get_benchmark("gsm8k"), [Sample("s", "q", "3")])["rows"][0]
+    assert row["score"] == 1 and row["requests"] == 2 and row["tool_call_count"] == 1
+    event = store.session.read_events(row["session_id"])[-1]
+    assert event.type == "memory_error" and "cannot write memory" in event.content
+
+
+def test_rolling_tasks_read_committed_memory_and_resume_phase(tmp_path):
+    from threading import Barrier, Event
+
+    entered = Barrier(2)
+    next_started = Event()
+    viewed = {}
+
+    class ParallelModel:
+        def complete(self, messages):
+            if messages[0]["content"].startswith("Review your completed task"):
+                answer = memory_action("arithmetic") if json.loads(messages[-1]["content"])["answer"] == "1" else response('skip("")')
+            else:
+                question = messages[-1]["content"].split("Question: ")[1].splitlines()[0]
+                answer = question[-1]
+                viewed[answer] = any("Relevant memories" in msg["content"] for msg in messages)
+                if answer in {"1", "2"}:
+                    entered.wait(timeout=5)
+                if answer == "2":
+                    assert next_started.wait(timeout=5)
+                if answer == "3":
+                    next_started.set()
+            return answer, Usage(requests=1)
+
+    settings = config()
+    settings.mechanisms.update(loop="direct", memory="memory")
+    path = tmp_path / "memory.db"
+    with Store(path) as storage:
+        agent = AgentRuntime(ParallelModel(), config=settings, store=storage, run_id="r")
+        agent.phase = "baseline"
+        agent.parallel_workers = 2
+        samples = [Sample(str(i), f"arithmetic {i}", str(i)) for i in (1, 2, 3)]
+        assert agent.evaluate(get_benchmark("gsm8k"), samples)["score"] == 1
+        assert viewed == {"1": False, "2": False, "3": True}
+    with Store(path) as storage:
+        for phase, expected in [("baseline", True), ("optimized-snapshot", False)]:
+            model = ScriptedModel(["4", response('skip("")')])
+            agent = AgentRuntime(model, config=settings, store=storage, run_id="r")
+            agent.phase = phase
+            agent.answer(Sample("4", "arithmetic 4", "4"))
+            assert any("Relevant memories" in m["content"] for m in model.messages[0]) == expected
+
+
+@pytest.mark.parametrize("memory, reused", [("memory", False), ("none", True)])
+def test_memory_controls_cross_run_and_unchanged_snapshot_reuse(tmp_path, memory, reused):
+    from dataclasses import asdict
+    from optrsi.experiments.runner import run_experiment
+
+    harness = config()
+    harness.mechanisms.update(loop="direct", memory=memory)
+    settings = {
+        "harness_config": asdict(harness), "model": "local-heuristic",
+        "db_path": str(tmp_path / "experiment.db"), "algorithm": "skillopt", "benchmark": "gsm8k",
+        "train_samples": 1, "dev_samples": 1, "test_samples": 2, "optimization_rounds": 0,
+        "reuse_baseline": True, "unchanged_snapshot_policy": "reuse-baseline",
+    }
+    run_experiment(settings, run_id="first")
+    result = run_experiment(settings, run_id="second")
+    assert all(("cached_from_run" in row) == reused for row in result["baseline"]["rows"])
+    assert all(("cached_from_phase" in row) == reused for row in result["optimized"]["rows"])
+    for baseline, optimized in zip(result["baseline"]["rows"], result["optimized"]["rows"], strict=True):
+        assert (baseline["session_id"] == optimized["session_id"]) == reused
 
 
 def test_model_context_token_tracks_latest_input_and_output(store):

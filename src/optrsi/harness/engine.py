@@ -34,11 +34,12 @@ class AssembledHarness:
 class HarnessEngine:
     def __init__(
         self, model, snapshot: AgentSnapshot, store: Store | None = None,
-        mechanism_registry: MechanismRegistry | None = None,
+        mechanism_registry: MechanismRegistry | None = None, *, memory_scope: str = "",
     ):
         self.model = model
         self.snapshot = snapshot
         self.store = store
+        self.memory_scope = memory_scope
         self.mechanism_registry = (
             MechanismRegistry.with_builtins() if mechanism_registry is None else mechanism_registry
         )
@@ -171,7 +172,7 @@ class HarnessEngine:
         context = ExecutionContext(
             task=task, snapshot=self.snapshot, config=harness_config,
             state=AgentState(session_id=uuid.uuid4().hex), model=self.model, store=self.store,
-            hooks=harness.hooks,
+            hooks=harness.hooks, memory_scope=self.memory_scope,
         )
         if harness_config is not None and harness_config.mechanisms["multi_agent"] == "embedded_subagent":
             context.subagent_runner = lambda subtask: self._run_subagent(
@@ -203,6 +204,7 @@ class HarnessEngine:
                     "", context.state, "compaction_error", str(exc), "compaction",
                     usage=context.usage, metadata=context.metadata,
                 )
+            context.result = result
             context.run_hook("on_end")
             return result
         finally:
@@ -231,6 +233,6 @@ class HarnessEngine:
         )
         child_engine = HarnessEngine(
             parent_context.model, parent_context.snapshot, parent_context.store,
-            self.mechanism_registry,
+            self.mechanism_registry, memory_scope=parent_context.memory_scope,
         )
         return child_engine.run(child_task, child_config)

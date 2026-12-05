@@ -1,5 +1,6 @@
 from __future__ import annotations
 import threading
+import json
 import time
 from dataclasses import asdict
 from contextlib import nullcontext
@@ -16,13 +17,14 @@ PHASE_ERRORS = frozenset({"auth", "request", "capability", "budget", "task_exhau
 
 class AgentRuntime:
     def __init__(self, model, snapshot=None, *, config=None, store=None, mechanism_registry=None,
-                 config_for_sample=None):
+                 config_for_sample=None, run_id=None):
         self.model=model; self.snapshot=snapshot or AgentSnapshot("Answer the question concisely and accurately.","",0)
         self.trajectory=[]; self.usage=Usage(); self.on_prediction=None; self.parallel_workers=1; self.lock=threading.Lock()
         self.config = config
         self.store = store
         self.mechanism_registry = mechanism_registry
         self.config_for_sample = config_for_sample
+        self.run_id = run_id
     def snapshot_copy(self): return clone_snapshot(self.snapshot)
     def answer(self,sample:Sample):
         config = self.config
@@ -50,6 +52,7 @@ class AgentRuntime:
         )
         engine = HarnessEngine(
             self.model, self.snapshot, self.store, self.mechanism_registry,
+            memory_scope=json.dumps([self.run_id, getattr(self, "phase", "evaluation")]) if self.run_id else "",
         )
         with context:
             result = engine.run(sample, config)

@@ -67,13 +67,13 @@ BUILTIN_MECHANISMS = (
     MechanismSpec(
         dimension="memory",
         id="none",
-        description="跳过记忆检索。",
+        description="跳过记忆检索和任务结束时的记忆写入判断。",
         suit="当前输入已包含所需背景的任务。",
     ),
     MechanismSpec(
         dimension="memory",
         id="memory",
-        description="按任务问题检索记忆，在首轮请求中注入相关正文。",
+        description="首轮按适用条件检索并注入记忆，作答后判断是否保存可复用经验。",
         suit="需要记忆提供相关经验的任务。",
     ),
 )

@@ -15,7 +15,7 @@ FIXED_HARNESS = HarnessConfig(mechanisms={
     "planning": "none",
     "compaction": "threshold_summary",
     "multi_agent": "embedded_subagent",
-    "memory": "none",
+    "memory": "memory",
 })
 
 
