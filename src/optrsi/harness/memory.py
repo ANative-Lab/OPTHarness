@@ -12,6 +12,7 @@ from .loops.react import parse_action
 REVIEW_PROMPT = """Review your completed task using the recorded trajectory below as evidence.
 Decide whether you observed a reusable lesson that would change a future decision,
 prevent an error, or reduce work. Do not assume a benchmark score or invent evidence.
+If you can only restate the current task’s answer and cannot derive an evidence-supported recommendation for future action, do not save a memory; use skip("").
 Respond once with JSON {"thought":"","action":"..."}. Use skip("") if there is no lesson.
 Otherwise call save_memory({"content":"..."}) with exactly three labeled lines:
 Applicability: situations where the lesson applies, using searchable terms in the task's language
