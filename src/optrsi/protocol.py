@@ -50,6 +50,9 @@ def comparison_protocol(config, manifest, splits):
         keys+=('executor_version',)
     if config.get('composer_model'):
         keys+=('composer_model',)
+    if config.get('mechanism_model'):
+        keys+=('mechanism_model',)
+        keys+=('mechanism_evolution_version', 'mechanism_batch_size', 'mechanism_token_growth_limit')
     if config.get('harness_config') is not None:
         keys+=('harness_config',)
     if config.get('out_harness'):

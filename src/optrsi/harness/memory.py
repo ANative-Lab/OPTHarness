@@ -37,6 +37,14 @@ class MemoryMechanism:
             memories = context.store.memory.search_memory(context.task.question, scope=context.memory_scope)
         except Exception as exc:
             raise MemoryFailure(f"Memory search failed: {exc}") from exc
+        context.metadata["memory_retrieval"] = [
+            {
+                "id": memory["id"],
+                "content": memory["content"],
+                "tags": memory["tags"],
+            }
+            for memory in memories
+        ]
         if not memories:
             return
 

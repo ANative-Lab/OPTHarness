@@ -1,8 +1,38 @@
 from __future__ import annotations
 import json, sqlite3, os, time, threading, hashlib, math, uuid
 import statistics
+from functools import wraps
 from optrsi.protocol import fingerprint, comparison_protocol
 from pathlib import Path
+
+
+def write_transaction(connection, lock, operation):
+    """Commit a full write operation, retrying SQLite lock conflicts."""
+    delays = (0.05, 0.1)
+    for attempt in range(len(delays) + 1):
+        try:
+            with lock, connection:
+                connection.execute("BEGIN IMMEDIATE")
+                return operation()
+        except sqlite3.OperationalError as exc:
+            code = getattr(exc, "sqlite_errorcode", None)
+            locked = (
+                (code & 0xFF) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+                if code is not None
+                else str(exc).startswith(("database is locked", "database table is locked", "database schema is locked"))
+            )
+            if not locked or attempt == len(delays):
+                raise
+            time.sleep(delays[attempt])
+
+
+def _write(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        return write_transaction(self.conn, self.lock, lambda: method(self, *args, **kwargs))
+
+    return wrapped
+
 
 class Storage:
     @staticmethod
@@ -108,41 +138,39 @@ class Storage:
         if not all(isinstance(x,(int,float)) and math.isfinite(x) for x in (b,o,d)) or abs(o-b-d)>1e-10:
             errors.append('Invalid or inconsistent Delta')
         return errors
+    @_write
     def create(self,run_id,config):
         config=self._safe_config(config)
         protocol={k:config.get(k) for k in ("benchmark","model","worker_model","seed","mode","data_source","train_samples","dev_samples","test_samples","optimization_rounds","temperature","max_tokens","agent_harness","benchmark_version")}
         if config.get('optimization_profile') in ('comparison-v1','comparison-v2','comparison-v3'):
             protocol={k:v for k,v in config.items() if k not in ('algorithm','batch_id','submission_key')}
         protocol_key=fingerprint(protocol)
-        with self.lock:
-            existing=self.conn.execute("SELECT run_id FROM experiments WHERE run_id=?",(run_id,)).fetchone()
-            if existing: return
-            self.conn.execute("INSERT INTO experiments(run_id,created_at,status,algorithm,benchmark,model,seed,mode,experiment_class,stage,total_tasks,completed_tasks,protocol_key,config) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-              (run_id,time.strftime("%Y-%m-%dT%H:%M:%S"),"pending",config.get("algorithm",""),config.get("benchmark",""),config.get("model",""),config.get("seed",42),config.get("mode","pilot"),config.get("experiment_class","custom"),"queued",config.get("total_tasks",config.get('test_samples',0)),0,protocol_key,json.dumps(config,ensure_ascii=False))); self.conn.commit()
+        existing=self.conn.execute("SELECT run_id FROM experiments WHERE run_id=?",(run_id,)).fetchone()
+        if existing: return
+        self.conn.execute("INSERT INTO experiments(run_id,created_at,status,algorithm,benchmark,model,seed,mode,experiment_class,stage,total_tasks,completed_tasks,protocol_key,config) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          (run_id,time.strftime("%Y-%m-%dT%H:%M:%S"),"pending",config.get("algorithm",""),config.get("benchmark",""),config.get("model",""),config.get("seed",42),config.get("mode","pilot"),config.get("experiment_class","custom"),"queued",config.get("total_tasks",config.get('test_samples',0)),0,protocol_key,json.dumps(config,ensure_ascii=False)))
+    @_write
     def start(self,run_id,stage="loading"):
-        with self.lock:
-            now=time.time(); session=uuid.uuid4().hex
-            self.conn.execute("UPDATE experiments SET status='running',stage=?,started_at=?,runtime_checkpoint_at=?,updated_at=?,finished_at=NULL WHERE run_id=? AND status NOT IN ('cancelled','completed','full_completed')",(stage,now,now,now,run_id))
-            self.conn.execute('INSERT OR REPLACE INTO checkpoints VALUES(?,?,?)',(run_id,'runtime_session',json.dumps({'session':session,'elapsed':0})))
-            self.conn.commit()
-            return session
+        now=time.time(); session=uuid.uuid4().hex
+        self.conn.execute("UPDATE experiments SET status='running',stage=?,started_at=?,runtime_checkpoint_at=?,updated_at=?,finished_at=NULL WHERE run_id=? AND status NOT IN ('cancelled','completed','full_completed')",(stage,now,now,now,run_id))
+        self.conn.execute('INSERT OR REPLACE INTO checkpoints VALUES(?,?,?)',(run_id,'runtime_session',json.dumps({'session':session,'elapsed':0})))
+        return session
+    @_write
     def flush_runtime(self,run_id,session,elapsed):
         """Persist a monotonic session total, idempotently across heartbeat/finally."""
-        with self.lock:
-            saved=self.read_checkpoint(run_id,'runtime_session')
-            if not saved or saved['session']!=session:return
-            delta=max(0,elapsed-saved['elapsed'])
-            if not delta:return
-            saved['elapsed']=elapsed;now=time.time()
-            self.conn.execute('UPDATE experiments SET runtime_seconds=COALESCE(runtime_seconds,0)+?,runtime_checkpoint_at=?,updated_at=? WHERE run_id=?',(delta,now,now,run_id))
-            self.conn.execute('INSERT OR REPLACE INTO checkpoints VALUES(?,?,?)',(run_id,'runtime_session',json.dumps(saved)))
-            self.conn.commit()
+        saved=self.read_checkpoint(run_id,'runtime_session')
+        if not saved or saved['session']!=session:return
+        delta=max(0,elapsed-saved['elapsed'])
+        if not delta:return
+        saved['elapsed']=elapsed;now=time.time()
+        self.conn.execute('UPDATE experiments SET runtime_seconds=COALESCE(runtime_seconds,0)+?,runtime_checkpoint_at=?,updated_at=? WHERE run_id=?',(delta,now,now,run_id))
+        self.conn.execute('INSERT OR REPLACE INTO checkpoints VALUES(?,?,?)',(run_id,'runtime_session',json.dumps(saved)))
+    @_write
     def heartbeat(self,run_id):
-        with self.lock:
-            self.conn.execute("UPDATE experiments SET updated_at=? WHERE run_id=?",(time.time(),run_id)); self.conn.commit()
+        self.conn.execute("UPDATE experiments SET updated_at=? WHERE run_id=?",(time.time(),run_id))
+    @_write
     def checkpoint(self,run_id,name,payload):
-        with self.lock:
-            self.conn.execute("INSERT OR REPLACE INTO checkpoints VALUES(?,?,?)",(run_id,name,json.dumps(payload,ensure_ascii=False))); self.conn.commit()
+        self.conn.execute("INSERT OR REPLACE INTO checkpoints VALUES(?,?,?)",(run_id,name,json.dumps(payload,ensure_ascii=False)))
     def read_checkpoint(self,run_id,name):
         with self.lock:
             row=self.conn.execute("SELECT payload FROM checkpoints WHERE run_id=? AND name=?",(run_id,name)).fetchone()
@@ -171,65 +199,79 @@ class Storage:
             cfg=json.loads(config[0]) if config else {}
             if any(cfg.get(k) is None for k in ('input_price_per_million','output_price_per_million')): totals['cost_usd']=None
             return totals
+    @_write
     def add_runtime(self,run_id,seconds):
-        with self.lock:
-            self.conn.execute("UPDATE experiments SET runtime_seconds=COALESCE(runtime_seconds,0)+?,updated_at=? WHERE run_id=?",(seconds,time.time(),run_id)); self.conn.commit()
+        self.conn.execute("UPDATE experiments SET runtime_seconds=COALESCE(runtime_seconds,0)+?,updated_at=? WHERE run_id=?",(seconds,time.time(),run_id))
 
+    @_write
     def set_stage(self,run_id,stage,total=None,completed=None):
-        with self.lock:
-            fields=["stage=?","updated_at=?"]; values=[stage,time.time()]
-            if total is not None: fields.append("total_tasks=?"); values.append(total)
-            if completed is not None: fields.append("completed_tasks=?"); values.append(completed)
-            values.append(run_id); self.conn.execute("UPDATE experiments SET "+", ".join(fields)+" WHERE run_id=?",values); self.conn.commit()
+        fields=["stage=?","updated_at=?"]; values=[stage,time.time()]
+        if total is not None: fields.append("total_tasks=?"); values.append(total)
+        if completed is not None: fields.append("completed_tasks=?"); values.append(completed)
+        values.append(run_id); self.conn.execute("UPDATE experiments SET "+", ".join(fields)+" WHERE run_id=?",values)
+    @_write
     def set_protocol(self,run_id,config,protocol):
         config=self._safe_config(config)
         key=fingerprint(protocol)
-        with self.lock:
-            self.conn.execute("UPDATE experiments SET protocol_key=?,experiment_class=?,config=? WHERE run_id=?",(key,config.get("experiment_class","custom"),json.dumps(config,ensure_ascii=False),run_id)); self.conn.commit()
+        self.conn.execute("UPDATE experiments SET protocol_key=?,experiment_class=?,config=? WHERE run_id=?",(key,config.get("experiment_class","custom"),json.dumps(config,ensure_ascii=False),run_id))
         return key
     def cancelled(self,run_id):
         with self.lock:
             row=self.conn.execute("SELECT status FROM experiments WHERE run_id=?",(run_id,)).fetchone()
             return bool(row and row[0]=="cancelled")
+    @_write
     def event(self,run_id,kind,payload):
-        with self.lock:
-            self.conn.execute("INSERT INTO events(run_id,ts,kind,payload) VALUES(?,?,?,?)",(run_id,time.time(),kind,json.dumps(payload,ensure_ascii=False))); self.conn.commit()
+        self.conn.execute("INSERT INTO events(run_id,ts,kind,payload) VALUES(?,?,?,?)",(run_id,time.time(),kind,json.dumps(payload,ensure_ascii=False)))
+    @_write
     def save_prediction(self,run_id,phase,row):
-        with self.lock:
-            counter=self.conn.execute('SELECT n FROM prediction_counts WHERE run_id=? AND phase=?',(run_id,phase)).fetchone()
-            if counter is None:
-                count=self.conn.execute(
-                    "SELECT COUNT(*) FROM predictions WHERE run_id=? AND phase=? AND "
-                    "(json_extract(payload,'$.error') IS NULL OR json_extract(payload,'$.terminal_output_limit')=1)",
-                    (run_id,phase),
-                ).fetchone()[0]
-                self.conn.execute('INSERT INTO prediction_counts VALUES(?,?,?)',(run_id,phase,count))
-            previous=self.conn.execute('SELECT payload FROM predictions WHERE run_id=? AND phase=? AND sample_id=?',(run_id,phase,row['sample_id'])).fetchone()
-            old_row = json.loads(previous[0]) if previous is not None else None
-            delta = int(not row.get('error') or bool(row.get('terminal_output_limit')))
-            if old_row is not None:
-                delta -= int(not old_row.get('error') or bool(old_row.get('terminal_output_limit')))
-            self.conn.execute("INSERT OR REPLACE INTO predictions(run_id,phase,sample_id,payload) VALUES(?,?,?,?)",(run_id,phase,row["sample_id"],json.dumps(row,ensure_ascii=False)))
-            self.conn.execute('UPDATE prediction_counts SET n=n+? WHERE run_id=? AND phase=?',(delta,run_id,phase))
-            count=self.conn.execute('SELECT n FROM prediction_counts WHERE run_id=? AND phase=?',(run_id,phase)).fetchone()[0]
-            total=self.conn.execute("SELECT total_tasks FROM experiments WHERE run_id=?",(run_id,)).fetchone()[0]
-            self.conn.execute("UPDATE experiments SET completed_tasks=?,stage=?,updated_at=? WHERE run_id=?",(count,phase,time.time(),run_id)); self.conn.commit()
-            return count,total
+        counter=self.conn.execute('SELECT n FROM prediction_counts WHERE run_id=? AND phase=?',(run_id,phase)).fetchone()
+        if counter is None:
+            count=self.conn.execute(
+                "SELECT COUNT(*) FROM predictions WHERE run_id=? AND phase=? AND "
+                "(json_extract(payload,'$.error') IS NULL OR json_extract(payload,'$.terminal_output_limit')=1)",
+                (run_id,phase),
+            ).fetchone()[0]
+            self.conn.execute('INSERT INTO prediction_counts VALUES(?,?,?)',(run_id,phase,count))
+        previous=self.conn.execute('SELECT payload FROM predictions WHERE run_id=? AND phase=? AND sample_id=?',(run_id,phase,row['sample_id'])).fetchone()
+        old_row = json.loads(previous[0]) if previous is not None else None
+        delta = int(not row.get('error') or bool(row.get('terminal_output_limit')))
+        if old_row is not None:
+            delta -= int(not old_row.get('error') or bool(old_row.get('terminal_output_limit')))
+        self.conn.execute("INSERT OR REPLACE INTO predictions(run_id,phase,sample_id,payload) VALUES(?,?,?,?)",(run_id,phase,row["sample_id"],json.dumps(row,ensure_ascii=False)))
+        self.conn.execute('UPDATE prediction_counts SET n=n+? WHERE run_id=? AND phase=?',(delta,run_id,phase))
+        count=self.conn.execute('SELECT n FROM prediction_counts WHERE run_id=? AND phase=?',(run_id,phase)).fetchone()[0]
+        total=self.conn.execute("SELECT total_tasks FROM experiments WHERE run_id=?",(run_id,)).fetchone()[0]
+        self.conn.execute("UPDATE experiments SET completed_tasks=?,stage=?,updated_at=? WHERE run_id=?",(count,phase,time.time(),run_id))
+        return count,total
     def predictions_for(self,run_id,phase):
         with self.lock:
             return [json.loads(r[0]) for r in self.conn.execute("SELECT payload FROM predictions WHERE run_id=? AND phase=? ORDER BY rowid",(run_id,phase))]
+    @_write
     def request_cancel(self,run_id):
-        with self.lock:
-            now=time.time()
-            self.conn.execute("UPDATE experiments SET status='cancelled',stage='cancelled',updated_at=?,finished_at=?,error='cancel requested' WHERE run_id=?",(now,now,run_id)); self.conn.commit()
+        now=time.time()
+        self.conn.execute("UPDATE experiments SET status='cancelled',stage='cancelled',updated_at=?,finished_at=?,error='cancel requested' WHERE run_id=?",(now,now,run_id))
+    @_write
     def reactivate(self,run_id):
-        with self.lock:
-            self.conn.execute("UPDATE experiments SET status='pending',stage='queued',error=NULL WHERE run_id=? AND status IN ('cancelled','failed','stopped')",(run_id,)); self.conn.commit()
+        self.conn.execute("UPDATE experiments SET status='pending',stage='queued',error=NULL WHERE run_id=? AND status IN ('cancelled','failed','stopped')",(run_id,))
     def finish(self,run_id,status,result=None,error=None):
-        completed=(result or {}).get("completed_tasks"); total=(result or {}).get("total_tasks")
-        with self.lock:
-            self.conn.execute("UPDATE experiments SET finished_at=?,updated_at=?,status=?,stage=?,result=?,error=?,completed_tasks=COALESCE(?,completed_tasks),total_tasks=COALESCE(?,total_tasks) WHERE run_id=?",(time.time(),time.time(),status,status,json.dumps(result,ensure_ascii=False) if result is not None else None,error,completed,total,run_id)); self.conn.commit()
-            self.conn.execute('UPDATE experiments SET result_summary=?,validation_json=? WHERE run_id=?',(json.dumps(self._summary(result),ensure_ascii=False) if result else None,json.dumps(self.validation_errors(result)),run_id));self.conn.commit()
+        completed = (result or {}).get("completed_tasks")
+        total = (result or {}).get("total_tasks")
+        serialized = json.dumps(result, ensure_ascii=False) if result is not None else None
+        summary = json.dumps(self._summary(result), ensure_ascii=False) if result else None
+        validation = json.dumps(self.validation_errors(result))
+
+        def save():
+            now = time.time()
+            self.conn.execute(
+                """UPDATE experiments
+                   SET finished_at=?,updated_at=?,status=?,stage=?,result=?,error=?,
+                       completed_tasks=COALESCE(?,completed_tasks),total_tasks=COALESCE(?,total_tasks),
+                       result_summary=?,validation_json=?
+                   WHERE run_id=?""",
+                (now, now, status, status, serialized, error, completed, total, summary, validation, run_id),
+            )
+
+        write_transaction(self.conn, self.lock, save)
     def baseline_status(self,run_id):
         event=self.conn.execute("SELECT payload FROM events WHERE run_id=? AND kind='baseline' ORDER BY id DESC LIMIT 1",(run_id,)).fetchone()
         if event:

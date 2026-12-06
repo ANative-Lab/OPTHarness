@@ -206,6 +206,7 @@ class HarnessEngine:
                 )
             context.result = result
             context.run_hook("on_end")
+            result.metadata.update(context.metadata)
             return result
         finally:
             context.update_runtime()

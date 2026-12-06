@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from typing import TypedDict
 from uuid import uuid4
 
+from .db import write_transaction
+
 
 class MemoryHit(TypedDict):
     id: str
@@ -44,11 +46,13 @@ class MemoryStore:
                     condition: str | None = None, scope: str = "", source_session: str | None = None) -> str:
         memory_id = uuid4().hex
         now = datetime.now(timezone.utc).isoformat()
-        with self._lock, self._connection:
+        serialized_tags = json.dumps(tags or [], ensure_ascii=False)
+
+        def save():
             cursor = self._connection.execute(
                 """INSERT INTO harness_memories (id, content, tags, created_at, updated_at, source_session)
                    VALUES (?, ?, ?, ?, ?, ?)""",
-                (memory_id, content, json.dumps(tags or [], ensure_ascii=False), now, now, source_session),
+                (memory_id, content, serialized_tags, now, now, source_session),
             )
             if condition is None:
                 self._connection.execute(
@@ -60,6 +64,7 @@ class MemoryStore:
                     "INSERT INTO harness_memory_conditions (rowid, condition, scope) VALUES (?, ?, ?)",
                     (cursor.lastrowid, condition, scope),
                 )
+        write_transaction(self._connection, self._lock, save)
         return memory_id
 
     def search_memory(

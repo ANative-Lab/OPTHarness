@@ -17,12 +17,14 @@ class Store:
         self,
         db_path: str | Path = "runs/optrsi.db",
         *,
+        storage: Storage | None = None,
         skills_path: str | Path = Path(__file__).resolve().parents[1] / "skills",
         tools: Iterable[Tool] = (),
     ):
         self.skill = SkillStore(skills_path)
         self.tool = ToolStore(tools)
-        self._storage = Storage(db_path)
+        self._owns_storage = storage is None
+        self._storage = Storage(db_path) if storage is None else storage
         try:
             self.session = SessionStore(self._storage.conn, self._storage.lock)
             self.memory = MemoryStore(self._storage.conn, self._storage.lock)
@@ -31,7 +33,8 @@ class Store:
             raise
 
     def close(self) -> None:
-        self._storage.close()
+        if self._owns_storage:
+            self._storage.close()
 
     def __enter__(self) -> Store:
         return self

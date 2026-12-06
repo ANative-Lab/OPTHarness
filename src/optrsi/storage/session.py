@@ -7,6 +7,8 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any
 
+from .db import write_transaction
+
 
 @dataclass(frozen=True)
 class EventInput:
@@ -77,7 +79,7 @@ class SessionStore:
     def append_event(self, session_id: str, event: EventInput) -> SessionEvent:
         content = json.dumps(event.content, ensure_ascii=False)
         metadata = json.dumps(event.metadata, ensure_ascii=False)
-        with self._lock, self._connection:
+        def append():
             # Allocate the sequence and append in one SQLite write statement.
             cursor = self._connection.execute(
                 """INSERT INTO harness_events
@@ -92,6 +94,8 @@ class SessionStore:
             ).fetchone()
             return self._event_from_row(row)
 
+        return write_transaction(self._connection, self._lock, append)
+
     def read_events(self, session_id: str, after_seq: int = 0) -> list[SessionEvent]:
         with self._lock:
             rows = self._connection.execute(
@@ -105,7 +109,7 @@ class SessionStore:
     ) -> SessionSummary:
         if not 1 <= covers_from_seq <= covers_to_seq:
             raise ValueError("Invalid summary event range")
-        with self._lock, self._connection:
+        def save():
             count = self._connection.execute(
                 "SELECT COUNT(*) FROM harness_events WHERE session_id = ? AND seq BETWEEN ? AND ?",
                 (session_id, covers_from_seq, covers_to_seq),
@@ -120,6 +124,8 @@ class SessionStore:
                 (session_id, covers_from_seq, covers_to_seq, content, ts),
             )
             return SessionSummary(cursor.lastrowid, session_id, covers_from_seq, covers_to_seq, content, ts)
+
+        return write_transaction(self._connection, self._lock, save)
 
     def read_summaries(self, session_id: str) -> list[SessionSummary]:
         with self._lock:

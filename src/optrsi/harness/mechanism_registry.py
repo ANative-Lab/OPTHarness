@@ -13,19 +13,19 @@ BUILTIN_MECHANISMS = (
     MechanismSpec(
         dimension="loop",
         id="direct",
-        description="一次模型调用给出最终答案。",
+        description="执行循环调用模型一次，将返回内容作为最终答案。",
         suit="已有信息足以直接作答的任务。",
     ),
     MechanismSpec(
         dimension="loop",
         id="react",
-        description="逐轮选择Action，根据Observation继续执行。",
+        description="模型逐轮选择 Action，工具结果作为 Observation 返回，直到调用 finish 给出最终答案或触发执行上限。",
         suit="需要查询工具或根据反馈分步求解的任务。",
     ),
     MechanismSpec(
         dimension="planning",
         id="none",
-        description="直接开始执行任务。",
+        description="跳过任务开始时的计划生成。",
         suit="步骤简单、无需预先规划的任务。",
     ),
     MechanismSpec(
@@ -55,7 +55,7 @@ BUILTIN_MECHANISMS = (
     MechanismSpec(
         dimension="multi_agent",
         id="embedded_subagent",
-        description="主Agent调用工具委派子任务，收到子Agent的结果后继续执行。",
+        description="主 Agent 可在 ReAct 循环中调用 delegate_subagent，子 Agent 完成后将结果返回给主 Agent。",
         suit="执行途中才发现需要单独处理某个子问题的任务。",
     ),
     MechanismSpec(
@@ -95,6 +95,25 @@ class MechanismRegistry:
         if key in self._mechanisms:
             raise ValueError(f"Mechanism already registered: {key}")
         self._mechanisms[key] = mechanism
+
+    def copy(self) -> "MechanismRegistry":
+        registry = MechanismRegistry()
+        registry._mechanisms = dict(self._mechanisms)
+        return registry
+
+    def update_suits(self, updates: list[dict[str, str]]) -> "MechanismRegistry":
+        registry = self.copy()
+        for update in updates:
+            key = (update["dimension"], update["id"])
+            try:
+                current = registry._mechanisms[key]
+            except KeyError as exc:
+                raise KeyError(f"Unknown mechanism {key}") from exc
+            registry._mechanisms[key] = MechanismSpec(
+                dimension=current.dimension, id=current.id,
+                description=current.description, suit=update["suit"],
+            )
+        return registry
 
     def list_mechanisms(self, dimension: str) -> list[MechanismSpec]:
         return [

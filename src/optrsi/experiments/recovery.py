@@ -12,9 +12,10 @@ def resolved_prediction(row):
 class CheckpointAgent(AgentRuntime):
     def __init__(self, model, snapshot, storage, run_id, recovery_passes=2, *,
                  config=None, store=None, mechanism_registry=None, config_for_sample=None,
-                 execution_agent=None):
+                 execution_agent=None, memory_scope=None):
         super().__init__(model, snapshot, config=config, store=store,
-                         mechanism_registry=mechanism_registry, config_for_sample=config_for_sample)
+                         mechanism_registry=mechanism_registry, config_for_sample=config_for_sample,
+                         run_id=run_id, memory_scope=memory_scope)
         self.storage=storage; self.run_id=run_id; self.evaluation_index=0
         self.recovery_passes=recovery_passes
         self.execution_agent = execution_agent

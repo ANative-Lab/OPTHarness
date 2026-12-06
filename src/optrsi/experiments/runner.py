@@ -1,8 +1,11 @@
 from __future__ import annotations
 import hashlib
 import json
+import logging
 import math
 import os
+import sqlite3
+import sys
 import threading
 import uuid
 import time
@@ -22,9 +25,15 @@ from optrsi.harness.composer import ComposerFailure, compose
 from optrsi.harness.mechanism_registry import MechanismRegistry
 from optrsi.evaluation.comparison import compare_results
 from .recovery import CheckpointAgent, CheckpointWorker, resolved_prediction
+from .mechanism_evolution import (
+    BATCH_SIZE as MECHANISM_BATCH_SIZE, accept_candidate, performance,
+    propose_suit_updates, registry_data, registry_from_data, registry_version,
+)
 from optrsi.protocol import comparison_protocol, fingerprint, standard_class, PROTOCOL_VERSION, HARNESS_VERSION
 
 class ExperimentStopped(RuntimeError): pass
+
+logger = logging.getLogger(__name__)
 
 DEFAULTS = dict(seed=42, train_samples=8, dev_samples=4, test_samples=8,
     optimization_rounds=1, repetitions=1, algorithm='skillopt', benchmark='searchqa',
@@ -143,7 +152,8 @@ class BudgetGuard:
                     if state is None:
                         # Migrate old attempts from durable progress events, not
                         # the overwritten last prediction. Count across resumes.
-                        rows=self.storage.conn.execute("SELECT payload FROM events WHERE run_id=? AND kind='progress' AND json_extract(payload,'$.phase')=? AND json_extract(payload,'$.sample_id')=?",(self.run_id,task['phase'],task['sample_id'])).fetchall()
+                        with self.storage.lock:
+                            rows=self.storage.conn.execute("SELECT payload FROM events WHERE run_id=? AND kind='progress' AND json_extract(payload,'$.phase')=? AND json_extract(payload,'$.sample_id')=?",(self.run_id,task['phase'],task['sample_id'])).fetchall()
                         state=dict(task,attempts=sum(json.loads(r[0]).get('requests',0) for r in rows))
                     limit=(self.cfg['retries']+1+expansion_steps)*(self.cfg['recovery_passes']+1)
                     if self.role == 'composer':
@@ -208,7 +218,11 @@ def run_experiment(config,storage=None,run_id=None):
 def _execute(cfg,storage,run_id):
     runtime_session=storage.start(run_id); started=time.perf_counter(); heartbeat_stop=threading.Event()
     def heartbeat():
-        while not heartbeat_stop.wait(10): storage.flush_runtime(run_id,runtime_session,time.perf_counter()-started)
+        while not heartbeat_stop.wait(10):
+            try:
+                storage.flush_runtime(run_id, runtime_session, time.perf_counter() - started)
+            except sqlite3.OperationalError:
+                logger.exception("Could not save runtime for experiment %s", run_id)
     heartbeat_thread=threading.Thread(target=heartbeat,daemon=True); heartbeat_thread.start()
     def check_cancel():
         if storage.cancelled(run_id) or Path(cfg.get('stop_file',f'runs/{run_id}.stop')).exists(): raise ExperimentStopped('cancel requested')
@@ -220,7 +234,7 @@ def _execute(cfg,storage,run_id):
             external_class = get_harness(cfg['out_harness'])
             external_class.validate_settings(cfg)
         else:
-            harness_store = Store(storage.path)
+            harness_store = Store(storage=storage)
         fixed_harness = cfg.get('harness_config') if external_class is None else None
         harness_config = None if external_class else HarnessConfig(**fixed_harness) if fixed_harness is not None else HarnessConfig({
             "loop": "direct", "planning": "none", "compaction": "threshold_summary",
@@ -253,6 +267,20 @@ def _execute(cfg,storage,run_id):
             elif not model.local:
                 cfg['composer_model'] = os.getenv('OPTRSI_COMPOSER_MODEL', '').strip()
         composer_model = cfg.get('composer_model')
+        if composer_model and not fixed_harness and not external_class:
+            if 'mechanism_model' not in cfg:
+                if identity is not None:
+                    cfg['mechanism_model'] = identity['protocol']['settings'].get('mechanism_model')
+                else:
+                    cfg['mechanism_model'] = os.getenv('OPTRSI_MECHANISM_MODEL', '').strip()
+        else:
+            cfg['mechanism_model'] = None
+        if cfg.get('mechanism_model'):
+            cfg.update(
+                mechanism_evolution_version="suit-batch-v1",
+                mechanism_batch_size=MECHANISM_BATCH_SIZE,
+                mechanism_token_growth_limit=0.30,
+            )
         agent_options = dict(config=harness_config, store=harness_store)
         def make_agent(snapshot):
             if external_class:
@@ -279,14 +307,15 @@ def _execute(cfg,storage,run_id):
 
             def config_for_sample(sample):
                 check_cancel()
-                name = 'harness-config-' + sample.id
+                version = registry_version(registry)
+                name = f'harness-config-{version}-{sample.id}'
                 saved = storage.read_checkpoint(run_id, name)
                 if saved is not None:
                     if 'error' in saved:
                         raise ComposerFailure(saved['error'])
                     return HarnessConfig.from_checkpoint(saved['config'])
                 try:
-                    with composer.task_context('composer', sample.id):
+                    with composer.task_context(f'composer-{version}', sample.id):
                         config = compose(sample, registry, model=composer)
                 except ComposerFailure as exc:
                     check_cancel()
@@ -364,8 +393,10 @@ def _execute(cfg,storage,run_id):
         reuse_baseline = cfg.get('reuse_baseline', False) and not composer_model and not fixed_memory
         def run_phase(agent,phase,phase_samples):
             check_cancel(); cached_ok={r['sample_id']:r for r in storage.predictions_for(run_id,phase) if resolved_prediction(r)}
+            phase_registry_version = registry_version(registry) if composer_model else None
             if phase=='baseline' and reuse_baseline:
-                sources=storage.conn.execute("SELECT run_id FROM experiments WHERE protocol_key=? AND run_id<>? ORDER BY created_at",(protocol_key,run_id)).fetchall()
+                with storage.lock:
+                    sources=storage.conn.execute("SELECT run_id FROM experiments WHERE protocol_key=? AND run_id<>? ORDER BY created_at",(protocol_key,run_id)).fetchall()
                 for source_run in sources:
                     for row in storage.predictions_for(source_run[0],'baseline'):
                         if row.get('error') or row['sample_id'] in cached_ok: continue
@@ -375,6 +406,22 @@ def _execute(cfg,storage,run_id):
                 if cached_ok: storage.event(run_id,'baseline_cache',{'cached_tasks':len(cached_ok),'policy':'identical frozen protocol only; physical calls charged to origin'})
             storage.set_stage(run_id,phase,len(phase_samples),len(cached_ok)); storage.event(run_id,'stage',{'phase':phase,'completed':len(cached_ok),'total':len(phase_samples)})
             def on_row(row):
+                if phase_registry_version is not None:
+                    composer_phase = f'composer-{phase_registry_version}'
+                    with storage.lock:
+                        calls = storage.conn.execute(
+                            "SELECT payload FROM events WHERE run_id=? AND kind='model_call' "
+                            "AND json_extract(payload,'$.phase')=? AND json_extract(payload,'$.sample_id')=? "
+                            "AND json_extract(payload,'$.role')='composer'",
+                            (run_id, composer_phase, row['sample_id']),
+                        ).fetchall()
+                    composer_usage = [json.loads(call[0]) for call in calls]
+                    row['composer_input_tokens'] = sum(call.get('input_tokens', 0) for call in composer_usage)
+                    row['composer_output_tokens'] = sum(call.get('output_tokens', 0) for call in composer_usage)
+                    row['evolution_tokens'] = (
+                        row.get('input_tokens', 0) + row.get('output_tokens', 0)
+                        + row['composer_input_tokens'] + row['composer_output_tokens']
+                    )
                 if resolved_prediction(row): cached_ok[row['sample_id']]=row
                 count,total=storage.save_prediction(run_id,phase,row)
                 storage.event(run_id,'progress',{'phase':phase,'sample_id':row['sample_id'],'completed':count,'total':total,'input_tokens':row.get('input_tokens',0),'output_tokens':row.get('output_tokens',0),'requests':row.get('requests',0),'errors':row.get('errors',[]),'error':row.get('error')})
@@ -411,6 +458,202 @@ def _execute(cfg,storage,run_id):
             failures=sum(not resolved_prediction(r) for r in rows['rows'])
             if failures: raise ModelError(f'Target model failed on {failures}/{len(test)} {name} tasks','target_model')
         validate_phase(baseline,'baseline'); storage.event(run_id,'baseline',{'score':baseline['score'],'count':baseline['count']})
+        mechanism_evolution_result = None
+        if composer_model and cfg.get('mechanism_model'):
+            evolution_state = storage.read_checkpoint(run_id, 'mechanism-evolution')
+            previous_opinions = []
+            evolution_history = []
+            current_validation = None
+            next_batch = 0
+            if evolution_state is not None:
+                registry = registry_from_data(evolution_state['registry'])
+                agent_options['mechanism_registry'] = registry
+                previous_opinions = evolution_state['previous_opinions']
+                evolution_history = evolution_state['history']
+                current_validation = evolution_state['current_validation']
+                next_batch = evolution_state['next_batch']
+            mechanism_client = BudgetGuard(
+                OpenAICompatibleClient(
+                    base_url=cfg.get('base_url'),
+                    model=cfg['mechanism_model'],
+                    temperature=cfg['worker_temperature'],
+                    max_tokens=cfg['worker_max_tokens'],
+                    timeout=cfg['timeout'],
+                    retries=cfg['retries'],
+                    thinking=cfg.get('thinking'),
+                    max_output_tokens=cfg.get('max_output_tokens'),
+                ),
+                budget, cfg, storage, run_id, 'mechanism',
+            )
+
+            def evaluate_registry(candidate_registry, version, label):
+                nonlocal registry
+                prior_registry = registry
+                registry = candidate_registry
+                agent_options['mechanism_registry'] = registry
+                try:
+                    agent = make_agent(snapshot)
+                    agent.parallel_workers = int(cfg['parallel_workers'])
+                    phase = f'mechanism-validation-{version}'
+                    result = run_phase(agent, phase, dev)
+                    actual = {row['sample_id'] for row in result['rows']}
+                    if actual != {sample.id for sample in dev} or any(row.get('error') for row in result['rows']):
+                        raise ModelError(f'{label} mechanism validation did not complete successfully', 'mechanism')
+                    return performance(result['rows'], benchmark), result
+                finally:
+                    registry = prior_registry
+                    agent_options['mechanism_registry'] = registry
+
+            if evolution_state is None:
+                current_version = registry_version(registry)
+                current_validation, _ = evaluate_registry(
+                    registry, current_version, 'Current registry',
+                )
+                evolution_state = {
+                    'registry': registry_data(registry),
+                    'registry_version': current_version,
+                    'next_batch': 0,
+                    'previous_opinions': [],
+                    'history': [],
+                    'current_validation': current_validation,
+                }
+                storage.checkpoint(run_id, 'mechanism-evolution', evolution_state)
+
+            ordered_train = train
+            for batch_index, start in enumerate(range(0, len(ordered_train), MECHANISM_BATCH_SIZE)):
+                if batch_index < next_batch:
+                    continue
+                batch = ordered_train[start:start + MECHANISM_BATCH_SIZE]
+                incumbent_version = registry_version(registry)
+                batch_phase = f'mechanism-train-{batch_index}-{incumbent_version}'
+                agent = make_agent(snapshot)
+                agent.memory_scope = 'mechanism-training'
+                agent.parallel_workers = int(cfg['parallel_workers'])
+                batch_result = run_phase(agent, batch_phase, batch)
+                rows_by_id = {row['sample_id']: row for row in batch_result['rows']}
+                if set(rows_by_id) != {sample.id for sample in batch}:
+                    raise ValueError(f'Mechanism training batch {batch_index} is incomplete')
+                records = []
+                for sample in batch:
+                    row = rows_by_id[sample.id]
+                    events = (
+                        harness_store.session.read_events(row['session_id'])
+                        if row.get('session_id') else []
+                    )
+                    trajectory = [
+                        {
+                            'role': event.role, 'type': event.type,
+                            'content': event.content, 'tool_name': event.tool_name,
+                        }
+                        for event in events
+                    ]
+                    records.append({
+                        'sample_id': sample.id,
+                        'task': sample.question,
+                        'selected_mechanisms': row.get('harness_config', {}).get('mechanisms'),
+                        'trajectory': trajectory,
+                        'memory_retrieval': row.get('memory_retrieval', []),
+                        'score': row.get('score', 0.0),
+                        'metrics': row.get('metrics', {}),
+                        'input_tokens': row.get('input_tokens', 0),
+                        'output_tokens': row.get('output_tokens', 0),
+                        'composer_input_tokens': row.get('composer_input_tokens', 0),
+                        'composer_output_tokens': row.get('composer_output_tokens', 0),
+                        'total_tokens': row.get('evolution_tokens', 0),
+                        'error': row.get('error'),
+                    })
+                candidate_name = f'mechanism-candidate-{batch_index}-{incumbent_version}'
+                saved_candidate = storage.read_checkpoint(run_id, candidate_name)
+                if saved_candidate is None:
+                    with mechanism_client.task_context(
+                        f'mechanism-update-batch-{batch_index}', f'batch-{batch_index}',
+                    ):
+                        updates, summary, _ = propose_suit_updates(
+                            mechanism_client, registry, previous_opinions, records,
+                        )
+                    saved_candidate = {'updates': updates, 'summary': summary}
+                    storage.checkpoint(run_id, candidate_name, saved_candidate)
+                previous_opinions.append({
+                    'batch_index': batch_index,
+                    'summary': saved_candidate['summary'],
+                    'updates': saved_candidate['updates'],
+                })
+                evolution_history.append({
+                    'batch_index': batch_index,
+                    'sample_ids': [sample.id for sample in batch],
+                    'registry_version': incumbent_version,
+                    'updates': saved_candidate['updates'],
+                    'summary': saved_candidate['summary'],
+                    'status': 'pending_final_validation',
+                })
+                evolution_state = {
+                    'registry': registry_data(registry),
+                    'registry_version': incumbent_version,
+                    'next_batch': batch_index + 1,
+                    'previous_opinions': previous_opinions,
+                    'history': evolution_history,
+                    'current_validation': current_validation,
+                }
+                storage.checkpoint(run_id, 'mechanism-evolution', evolution_state)
+                storage.event(run_id, 'mechanism_evolution_batch', evolution_history[-1])
+
+            final_candidate = storage.read_checkpoint(run_id, 'mechanism-final-candidate')
+            if final_candidate is None:
+                merged_updates = {}
+                for opinion in previous_opinions:
+                    for update in opinion['updates']:
+                        merged_updates[(update['dimension'], update['id'])] = update
+                candidate_registry = registry.update_suits(list(merged_updates.values()))
+                candidate_version = registry_version(candidate_registry)
+                candidate_validation = current_validation
+                candidate_rows = []
+                accepted = False
+                decision = 'candidate registry did not change'
+                if candidate_version != registry_version(registry):
+                    candidate_validation, validation_result = evaluate_registry(
+                        candidate_registry, candidate_version, 'Final candidate registry',
+                    )
+                    candidate_rows = validation_result['rows']
+                    accepted, decision = accept_candidate(current_validation, candidate_validation)
+                incumbent_rows = storage.predictions_for(
+                    run_id, f'mechanism-validation-{registry_version(registry)}',
+                )
+                incumbent_by_id = {row['sample_id']: row for row in incumbent_rows}
+                candidate_by_id = {row['sample_id']: row for row in candidate_rows}
+                final_candidate = {
+                    'registry': registry_data(candidate_registry),
+                    'registry_version': candidate_version,
+                    'updates': list(merged_updates.values()),
+                    'validation': candidate_validation,
+                    'changed_task_count': sum(
+                        incumbent_by_id[sample.id].get('harness_config', {}).get('mechanisms')
+                        != candidate_by_id[sample.id].get('harness_config', {}).get('mechanisms')
+                        for sample in dev
+                        if sample.id in incumbent_by_id and sample.id in candidate_by_id
+                    ) if candidate_rows else 0,
+                    'accepted': accepted,
+                    'decision': decision,
+                }
+                storage.checkpoint(run_id, 'mechanism-final-candidate', final_candidate)
+            if final_candidate['accepted']:
+                registry = registry_from_data(final_candidate['registry'])
+                agent_options['mechanism_registry'] = registry
+                current_validation = final_candidate['validation']
+            for record in evolution_history:
+                record['final_candidate_version'] = final_candidate['registry_version']
+                record['final_candidate_accepted'] = final_candidate['accepted']
+                record['final_decision'] = final_candidate['decision']
+            evolution_state = {
+                'registry': registry_data(registry),
+                'registry_version': registry_version(registry),
+                'next_batch': len(list(range(0, len(ordered_train), MECHANISM_BATCH_SIZE))),
+                'previous_opinions': previous_opinions,
+                'history': evolution_history,
+                'current_validation': current_validation,
+                'final_candidate': final_candidate,
+            }
+            storage.checkpoint(run_id, 'mechanism-evolution', evolution_state)
+            mechanism_evolution_result = evolution_state
         checkpoint_options = dict(agent_options)
         if external_class:
             checkpoint_options['execution_agent'] = make_agent(AgentSnapshot(**snapshot.to_dict()))
@@ -446,7 +689,8 @@ def _execute(cfg,storage,run_id):
             for row in baseline['rows']
         )
         reuse_final = (cfg['evaluation_version']=='optrsi-eval-v5'
-                       and cfg['unchanged_snapshot_policy']=='reuse-baseline' and unchanged and not test_uses_memory)
+                       and cfg['unchanged_snapshot_policy']=='reuse-baseline' and unchanged
+                       and not test_uses_memory and not cfg.get('mechanism_model'))
         if reuse_final:
             for row in baseline['rows']:
                 stored=dict(row,cached_from_phase='baseline',requests=0,input_tokens=0,output_tokens=0,retries=0)
@@ -467,9 +711,16 @@ def _execute(cfg,storage,run_id):
         usage=storage.event_usage(run_id); usage['worker']=checkpoint.get('worker_usage',{})
         usage['cached_baseline']={k:sum(r.get('cached_source_usage',{}).get(k,0) for r in baseline['rows']) for k in ('input_tokens','output_tokens','requests')}
         phases={}
-        for event in storage.conn.execute("SELECT payload FROM events WHERE run_id=? AND kind='model_call'",(run_id,)):
+        with storage.lock:
+            model_events = storage.conn.execute(
+                "SELECT payload FROM events WHERE run_id=? AND kind='model_call'", (run_id,),
+            ).fetchall()
+        for event in model_events:
             call=json.loads(event[0]);phase=call.get('phase','')
-            name='composer' if phase=='composer' else 'baseline' if phase=='baseline' else 'test' if phase.startswith('optimized-') else 'optimization'
+            name=('composer' if phase.startswith('composer-') else
+                  'mechanism_evolution' if phase.startswith('mechanism-') else
+                  'baseline' if phase=='baseline' else
+                  'test' if phase.startswith('optimized-') else 'optimization')
             bucket=phases.setdefault(name,dict(input_tokens=0,output_tokens=0,requests=0,request_latency_seconds=0.0))
             for field in ('input_tokens','output_tokens','requests'):bucket[field]+=call.get(field,0)
             bucket['request_latency_seconds']+=call.get('latency_ms',0)/1000
@@ -493,6 +744,8 @@ def _execute(cfg,storage,run_id):
         if composer_model:
             result['composer_failed_tasks'] = composer_failed_tasks
             result['completed_tasks'] -= composer_failed_tasks
+        if mechanism_evolution_result is not None:
+            result['mechanism_evolution'] = mechanism_evolution_result
         result['snapshot_changed']=any(getattr(opt.before,k)!=getattr(opt.after,k) for k in ('system_prompt','skill','resources'))
         result['comparison']['test_sampling']='baseline reused for unchanged snapshot' if reuse_final else 'independent final Test calls'
         result['comparison']['snapshot_changed']=result['snapshot_changed']
@@ -502,11 +755,25 @@ def _execute(cfg,storage,run_id):
     except ExperimentStopped as e:
         storage.finish(run_id,'cancelled',error=str(e)); return {'run_id':run_id,'status':'cancelled','error':str(e)}
     except Exception as e:
-        storage.event(run_id,'failure',{'category':getattr(e,'category','code'),'message':str(e)}); storage.finish(run_id,'failed',error=f'[{getattr(e,"category","code")}] {e}'); raise
+        category = getattr(e, 'category', 'code')
+        try:
+            storage.finish(run_id, 'failed', error=f'[{category}] {e}')
+            storage.event(run_id, 'failure', {'category': category, 'message': str(e)})
+        except sqlite3.Error:
+            logger.exception("Could not record failure for experiment %s", run_id)
+        raise
     finally:
+        experiment_failed = sys.exc_info()[0] is not None
+        heartbeat_stop.set()
+        heartbeat_thread.join()
         if harness_store is not None:
             harness_store.close()
-        heartbeat_stop.set(); heartbeat_thread.join(timeout=2); storage.flush_runtime(run_id,runtime_session,time.perf_counter()-started)
+        try:
+            storage.flush_runtime(run_id, runtime_session, time.perf_counter() - started)
+        except sqlite3.Error:
+            if not experiment_failed:
+                raise
+            logger.exception("Could not save final runtime for experiment %s", run_id)
 
 def run_matrix(config,algorithms,benchmarks,storage=None):
     results=[]

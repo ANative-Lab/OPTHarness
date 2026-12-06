@@ -451,6 +451,7 @@ def test_memory_hook_injects_hits_only_into_first_model_request(store):
         Sample("s", "arithmetic", "3"), settings,
     )
     assert result.answer == "3"
+    assert result.metadata["memory_retrieval"][0]["content"] == "For arithmetic, calculate carefully."
     assert "For arithmetic, calculate carefully." in "\n".join(
         message["content"] for message in model.messages[0]
     )
@@ -1003,6 +1004,7 @@ def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
         benchmark="gsm8k", algorithm="opro", train_samples=0, dev_samples=0,
         test_samples=2, optimization_rounds=0, parallel_workers=1, recovery_passes=1,
         unchanged_snapshot_policy="repeat-test", result_dir=str(tmp_path),
+        mechanism_model="",
     )
     with Storage(tmp_path / "experiment.db") as storage:
         save = storage.save_prediction
@@ -1017,14 +1019,18 @@ def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
             runner.run_experiment(settings, storage, "adaptive")
         baseline = storage.predictions_for("adaptive", "baseline")
         successful, failed = baseline
-        saved = storage.read_checkpoint("adaptive", "harness-config-" + successful["sample_id"])
+        saved_name = storage.conn.execute(
+            "SELECT name FROM checkpoints WHERE run_id=? AND name LIKE ?",
+            ("adaptive", f"harness-config-%-{successful['sample_id']}"),
+        ).fetchone()[0]
+        saved = storage.read_checkpoint("adaptive", saved_name)
         assert saved["config"]["mechanisms"]["loop"] == "react"
         assert failed["error"] == "Composer model call failed: sample cannot be composed"
         assert len(selections) == len(target.calls) == 2
 
         monkeypatch.setattr(storage, "save_prediction", save)
         monkeypatch.delenv("OPTRSI_COMPOSER_MODEL")
-        checkpoint_name = "harness-config-" + successful["sample_id"]
+        checkpoint_name = saved_name
         legacy_config = dict(saved["config"], mechanisms=dict(saved["config"]["mechanisms"], compaction="none"))
         storage.checkpoint("adaptive", checkpoint_name, {"config": legacy_config})
         storage.reactivate("adaptive")
