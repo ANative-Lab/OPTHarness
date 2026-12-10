@@ -35,11 +35,15 @@ class HarnessEngine:
     def __init__(
         self, model, snapshot: AgentSnapshot, store: Store | None = None,
         mechanism_registry: MechanismRegistry | None = None, *, memory_scope: str = "",
+        auxiliary_timeout: float | None = None,
+        auxiliary_max_tokens: int | None = None,
     ):
         self.model = model
         self.snapshot = snapshot
         self.store = store
         self.memory_scope = memory_scope
+        self.auxiliary_timeout = auxiliary_timeout
+        self.auxiliary_max_tokens = auxiliary_max_tokens
         self.mechanism_registry = (
             MechanismRegistry.with_builtins() if mechanism_registry is None else mechanism_registry
         )
@@ -172,7 +176,8 @@ class HarnessEngine:
         context = ExecutionContext(
             task=task, snapshot=self.snapshot, config=harness_config,
             state=AgentState(session_id=uuid.uuid4().hex), model=self.model, store=self.store,
-            hooks=harness.hooks, memory_scope=self.memory_scope,
+            hooks=harness.hooks, memory_scope=self.memory_scope, auxiliary_timeout=self.auxiliary_timeout,
+            auxiliary_max_tokens=self.auxiliary_max_tokens,
         )
         if harness_config is not None and harness_config.mechanisms["multi_agent"] == "embedded_subagent":
             context.subagent_runner = lambda subtask: self._run_subagent(
@@ -235,5 +240,7 @@ class HarnessEngine:
         child_engine = HarnessEngine(
             parent_context.model, parent_context.snapshot, parent_context.store,
             self.mechanism_registry, memory_scope=parent_context.memory_scope,
+            auxiliary_timeout=self.auxiliary_timeout,
+            auxiliary_max_tokens=self.auxiliary_max_tokens,
         )
         return child_engine.run(child_task, child_config)

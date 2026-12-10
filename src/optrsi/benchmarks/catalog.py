@@ -147,7 +147,8 @@ class GSM8K(Benchmark):
         except InvalidOperation: return 0.0
 
 from .extended import MuSiQue, MATH
-BENCHMARKS={c.name:c for c in (SearchQA,HotpotQA,TriviaQA,GSM8K,MuSiQue,MATH)}
+from .workbuddy import WorkBuddyCode
+BENCHMARKS={c.name:c for c in (SearchQA,HotpotQA,TriviaQA,GSM8K,MuSiQue,MATH,WorkBuddyCode)}
 def get_benchmark(name: str, scoring_version='benchmark-scoring-v2') -> Benchmark:
     if scoring_version not in ('benchmark-scoring-v2','benchmark-scoring-v3','benchmark-scoring-v4','benchmark-scoring-v5'):
         raise ValueError('Unknown Benchmark scoring protocol: '+str(scoring_version))

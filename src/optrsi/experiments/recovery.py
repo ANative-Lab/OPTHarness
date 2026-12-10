@@ -12,10 +12,10 @@ def resolved_prediction(row):
 class CheckpointAgent(AgentRuntime):
     def __init__(self, model, snapshot, storage, run_id, recovery_passes=2, *,
                  config=None, store=None, mechanism_registry=None, config_for_sample=None,
-                 execution_agent=None, memory_scope=None):
+                 execution_agent=None, memory_scope=None, auxiliary_timeout=None):
         super().__init__(model, snapshot, config=config, store=store,
                          mechanism_registry=mechanism_registry, config_for_sample=config_for_sample,
-                         run_id=run_id, memory_scope=memory_scope)
+                         run_id=run_id, memory_scope=memory_scope, auxiliary_timeout=auxiliary_timeout)
         self.storage=storage; self.run_id=run_id; self.evaluation_index=0
         self.recovery_passes=recovery_passes
         self.execution_agent = execution_agent
@@ -72,12 +72,13 @@ class CheckpointAgent(AgentRuntime):
 
 
 class CheckpointWorker:
-    def __init__(self, client, storage, run_id):
+    def __init__(self, client, storage, run_id, *, prefix='optimizer-worker-'):
         self.client=client; self.storage=storage; self.run_id=run_id; self.index=0
         self.model=client.model; self.local=client.local
+        self.prefix = prefix
 
     def complete(self, messages, **kwargs):
-        name='optimizer-worker-'+str(self.index); self.index+=1
+        name=self.prefix+str(self.index); self.index+=1
         key=fingerprint({'messages':messages,'kwargs':kwargs})
         saved=self.storage.read_checkpoint(self.run_id,name)
         if saved:

@@ -31,11 +31,11 @@ python tests/run_external_harness.py \
 ```yaml
 out_harness_options:
   max_turns: 100
-  max_runtime: 600
+  max_runtime: 1200
   allowed_tools: []
 ```
 
-这些也是默认值。`max_turns` 限制 SDK 轮次及单次任务的桥接模型请求数，`max_runtime` 是 SDK 执行超时秒数。项目原有请求、Token、费用和重试预算仍然生效；结束时会等待已发出的模型请求按项目超时规则退出，确保统计完整。
+这些也是默认值。`max_runtime` 与内置 Harness 共用 `harness_config.py` 中的 `DEFAULT_MAX_RUNTIME`，当前为 1200 秒，实验显式配置的值优先，检查点按保存值恢复。`max_turns` 限制 SDK 轮次及单次任务的桥接模型请求数，`max_runtime` 是 SDK 执行超时秒数。项目原有请求、Token、费用和重试预算仍然生效；结束时会等待已发出的模型请求按项目超时规则退出，确保统计完整。
 
 Claude Code 会话只提供下述两个 OPTRSI Skill 读取工具，两者默认授权。已有配置可保留空的 `allowed_tools` 列表，也可填写这两个工具的完整名称。配置其他工具名称时，适配器会在启动前报错。每个任务在独立临时目录中运行，通过进程内 MCP 服务读取项目 Skill。
 
@@ -76,7 +76,7 @@ python tests/run_external_harness.py --config configs/pilot_reference_searchqa.j
 
 Pi 负责自己的会话、执行循环和内置工具。项目 Skill 会复制到每个任务的临时 `.pi/skills/` 目录供 Pi 发现，`get_skill_info` 与 `get_skill` 通过项目原有 Python 实现执行。`delegate_subagent` 不在本次接入范围。模型请求通过本地 Bridge 交给项目现有模型客户端，Worker、数据、算法及检查点复用实验入口。
 
-Pi 支持现有实验配置中 `out_harness_options` 的 `max_turns` 和 `max_runtime`，默认分别为 100 次模型请求和 600 秒。Pi SDK 所需的模型上下文窗口当前设为 128000，输出上限来自项目配置。模型客户端按原有方式处理实际参数和预算。更换 Harness 时请使用不同实验 ID。
+Pi 支持现有实验配置中 `out_harness_options` 的 `max_turns` 和 `max_runtime`，默认分别为 100 次模型请求和统一的 1200 秒。Pi SDK 所需的模型上下文窗口当前设为 128000，输出上限来自项目配置。模型客户端按原有方式处理实际参数和预算。更换 Harness 时请使用不同实验 ID。
 
 Pi 适配目前支持文本及工具调用。模型输出先由项目客户端完整接收，再转换为 Pi 所需的流事件。相关验证可运行 `python -m pytest -q tests/test_pi_harness.py`，SDK 测试使用本地模拟模型服务。
 

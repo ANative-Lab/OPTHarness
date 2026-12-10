@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from optrsi.agents.memory import retrieve_memory
+from optrsi.harness.harness_config import DEFAULT_MAX_RUNTIME
 from optrsi.models import ModelError
 from optrsi.models.task_budget import task_budget
 from optrsi.protocol import fingerprint
@@ -39,7 +40,7 @@ class ClaudeCodeAgent(ExternalHarnessAgent):
     def normalize_options(options):
         if not isinstance(options, dict):
             raise ValueError('out_harness_options must be a mapping')
-        normalized = {'max_turns': 100, 'max_runtime': 600, 'allowed_tools': [], **options}
+        normalized = {'max_turns': 100, 'max_runtime': DEFAULT_MAX_RUNTIME, 'allowed_tools': [], **options}
         unknown = set(normalized) - {'max_turns', 'max_runtime', 'allowed_tools'}
         if unknown:
             raise ValueError(f'Unknown Claude Code options: {sorted(unknown)}')
@@ -119,7 +120,7 @@ class ClaudeCodeAgent(ExternalHarnessAgent):
     def answer(self, sample):
         started = time.perf_counter()
         options = self.settings.get('out_harness_options', {})
-        max_runtime = options.get('max_runtime', 600)
+        max_runtime = options.get('max_runtime', DEFAULT_MAX_RUNTIME)
         budget = task_budget.get()
         if budget is not None:
             budget.start(max_runtime)

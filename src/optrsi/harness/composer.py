@@ -11,13 +11,44 @@ from .harness_config import HarnessConfig, REQUIRED_DIMENSIONS
 from .mechanism_registry import MechanismRegistry
 
 
-COMPOSER_PROMPT = (
-    "你负责为给定任务选择 Harness 机制。"
-    "根据目录中每个机制的 description 和 suit，为五个维度各选一个已登记的 ID。\n"
-    "选择 multi_agent=embedded_subagent 时，loop 必须为 react。\n"
-    '只返回形如 {"mechanisms": {...}} 的 JSON 对象。'
-    "mechanisms 的键是维度，值是对应的机制 ID，执行上限由系统设置。"
-)
+COMPOSER_MAX_RETRIES = 3
+
+COMPOSER_PROMPT = """## Task Description
+
+You are the Harness Composer. Before an agent executes a task, select the mechanisms it will use. 
+
+## Inputs
+
+The user supplies a JSON object with two fields:
+
+- `task` contains the task the agent will perform.
+- `registry` lists the available mechanisms. Each entry gives its `dimension`, its registered `id`, a `description` of what it does, and a `suit` describing when to use it.
+
+## Instructions
+
+1. Read the task and identify the work it requires and the requested answer format.
+2. For each dimension, compare the registered mechanisms. Use each description to understand its behavior and its suit to judge how well it fits this task.
+3. Select one ID per dimension and check that the choices work together. If you select `embedded_subagent` for `multi_agent`, select `react` for `loop`.
+4. Return the configuration in the format shown below. Choose the values for the current task.
+
+```json
+{
+  "mechanisms": {
+    "loop": "direct",
+    "planning": "none",
+    "compaction": "threshold_summary",
+    "multi_agent": "none",
+    "memory": "none"
+  }
+}
+```
+
+## Reminders
+
+- Return a single valid JSON object without Markdown fences or surrounding text.
+- Use `mechanisms` as the only top-level field.
+- Inside `mechanisms`, include exactly the five dimension keys shown above, each once. Set each value to a string ID registered for that dimension.
+"""
 
 
 class ComposerFailure(RuntimeError):
@@ -77,7 +108,7 @@ def compose(task: Sample, registry: MechanismRegistry, *, model=None) -> Harness
         except Exception as exc:
             raise ComposerFailure(f"Composer model initialization failed: {exc}") from exc
 
-    for attempt in (1, 2):
+    for attempt in range(1 + COMPOSER_MAX_RETRIES):
         try:
             text, _ = model.complete(messages)
         except Exception as exc:
@@ -86,9 +117,15 @@ def compose(task: Sample, registry: MechanismRegistry, *, model=None) -> Harness
         try:
             return _parse_config(text, registry)
         except (TypeError, ValueError) as exc:
-            if attempt == 2:
+            if attempt == COMPOSER_MAX_RETRIES:
                 raise ComposerFailure(f"Invalid Composer output after correction: {exc}") from exc
             messages.extend([
                 {"role": "assistant", "content": text},
-                {"role": "user", "content": f"配置有误：{exc}。请重新输出完整的 JSON 配置。"},
+                {
+                    "role": "user",
+                    "content": (
+                        f"The configuration is invalid. {exc}\n"
+                        "Please return the complete JSON configuration again."
+                    ),
+                },
             ])

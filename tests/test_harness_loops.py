@@ -7,6 +7,7 @@ from optrsi.benchmarks import get_benchmark
 from optrsi.core import AgentSnapshot, Sample
 from optrsi.harness.harness_config import HarnessConfig, REQUIRED_DIMENSIONS
 from optrsi.harness.engine import HarnessEngine
+from optrsi.harness.loops.react import parse_action, REACT_INSTRUCTIONS, LEGACY_REACT_INSTRUCTIONS
 from optrsi.harness.mechanism_registry import MechanismRegistry
 from optrsi.harness.agentstate import AgentState
 from optrsi.harness.context import ExecutionContext, ExecutionLimitReached
@@ -87,8 +88,10 @@ def store(tmp_path):
 
 def test_progressive_tool_actions_and_final_answer(store):
     model = ScriptedModel([
-        response('get_tool_info("add")'), response('get_tool("add")'),
-        response('add({"a": 1, "b": 2})'), response('finish("3")'),
+        response({"name": "get_tool_info", "arguments": "add"}),
+        response({"name": "get_tool", "arguments": "add"}),
+        response({"name": "add", "arguments": {"a": 1, "b": 2}}),
+        response({"name": "finish", "arguments": "3"}),
     ])
     result = HarnessEngine(model, AgentSnapshot("Solve"), store).run(Sample("s", "1+2", "3"), config())
     assert result.answer == "3" and result.error is None
@@ -1048,3 +1051,89 @@ def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
     assert optimized_failure["error"] == failed["error"]
     assert optimized_failure["score"] == 0.0
     assert result["composer_failed_tasks"] == 1 and result["completed_tasks"] == 1
+
+
+@pytest.mark.parametrize("name, arguments", [
+    ("workspace_shell", {"command": "echo hello"}),
+    ("finish", "final answer"),
+    ("get_tool", "workspace_shell"),
+    ("get_tool_info", "workspace_shell"),
+    ("get_skill", "arithmetic"),
+    ("get_skill_info", "arithmetic"),
+])
+def test_structured_and_legacy_actions_parse_identically(name, arguments):
+    expected = (name, arguments)
+    assert parse_action(response({"name": name, "arguments": arguments})) == expected
+    assert parse_action(response(f"{name}({json.dumps(arguments)})")) == expected
+
+
+@pytest.mark.parametrize("action", [
+    {},
+    {"name": "finish"},
+    {"name": "finish", "arguments": "done", "extra": True},
+    {"name": "", "arguments": {}},
+    {"name": " ", "arguments": {}},
+    {"name": 1, "arguments": {}},
+    {"name": "finish", "arguments": {}},
+    {"name": "get_tool", "arguments": {}},
+    {"name": "workspace_shell", "arguments": "echo hello"},
+    {"name": "workspace_shell", "arguments": []},
+    None,
+    [],
+])
+def test_invalid_structured_actions_are_rejected(action):
+    with pytest.raises(ValueError):
+        parse_action(response(action))
+
+
+def test_structured_action_requires_string_thought():
+    with pytest.raises(ValueError, match="thought must be a string"):
+        parse_action(json.dumps({
+            "thought": {},
+            "action": {"name": "finish", "arguments": "done"},
+        }))
+
+
+def test_structured_shell_command_reaches_tool_unchanged(tmp_path):
+    command = "python -c \"print('hello')\"\ngrep 'a\\|b' file\necho \"a(b)c\""
+    calls = []
+    tool = Tool(
+        "workspace_shell", "Workspace shell", "Run a command",
+        {"type": "object", "properties": {"command": {"type": "string"}},
+         "required": ["command"]},
+        lambda command: calls.append(command) or "ok",
+    )
+    model = ScriptedModel([
+        response({"name": "workspace_shell", "arguments": {"command": command}}),
+        response({"name": "finish", "arguments": "done"}),
+    ])
+    with Store(tmp_path / "shell.db", tools=[tool]) as store:
+        result = HarnessEngine(model, AgentSnapshot("Solve"), store).run(
+            Sample("s", "q", ""), config(),
+        )
+        events = store.session.read_events(result.state.session_id)
+    assert result.answer == "done" and result.error is None
+    assert calls == [command]
+    assert all(event.type != "format_error" for event in events)
+    assert REACT_INSTRUCTIONS in model.messages[0][0]["content"]
+
+
+def test_structured_action_correction_uses_current_protocol(store):
+    model = ScriptedModel([
+        response({"name": "add", "arguments": "invalid"}),
+        response({"name": "add", "arguments": {"a": 1, "b": 2}}),
+        response({"name": "finish", "arguments": "3"}),
+    ])
+    result = HarnessEngine(model, AgentSnapshot("Solve"), store).run(
+        Sample("s", "q", "3"), config(),
+    )
+    errors = [event for event in store.session.read_events(result.state.session_id)
+              if event.type == "format_error"]
+    assert result.answer == "3" and result.state.tool_call_count == 1
+    assert len(errors) == 1 and REACT_INSTRUCTIONS in errors[0].content
+
+
+def test_legacy_prompt_keeps_string_action_protocol():
+    assert 'two string fields' in LEGACY_REACT_INSTRUCTIONS
+    assert 'action string' in LEGACY_REACT_INSTRUCTIONS
+    assert '"action": {"name":' in REACT_INSTRUCTIONS

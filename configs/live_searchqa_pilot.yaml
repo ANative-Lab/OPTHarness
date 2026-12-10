@@ -2,7 +2,7 @@ algorithm: skillopt
 benchmark: searchqa
 mode: pilot
 data_source: fixture
-model: glm-5.3-flash
+target_model: glm-5.3-flash
 worker_model: glm-5.3-flash
 seed: 42
 train_samples: 2

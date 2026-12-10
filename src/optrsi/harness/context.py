@@ -52,6 +52,8 @@ class ExecutionContext:
     plan_written: bool = False
     memory_processed: bool = False
     memory_scope: str = ""
+    auxiliary_timeout: float | None = None
+    auxiliary_max_tokens: int | None = None
     result: LoopResult | None = None
     next_model_messages: list[dict[str, str]] = field(default_factory=list)
     model_view: list[dict[str, str]] | None = None
@@ -193,8 +195,9 @@ class ExecutionContext:
 
     def call_auxiliary_model(self, model, messages: list[dict[str, str]]) -> str:
         self.check_runtime_limit()
+        options = {} if self.auxiliary_max_tokens is None else {"max_tokens": self.auxiliary_max_tokens}
         try:
-            answer, usage = model.complete(messages)
+            answer, usage = model.complete(messages, **options)
         except Exception as exc:
             usage = getattr(exc, "usage", None)
             if usage is not None:

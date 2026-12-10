@@ -13,68 +13,87 @@ BUILTIN_MECHANISMS = (
     MechanismSpec(
         dimension="loop",
         id="direct",
-        description="执行循环调用模型一次，将返回内容作为最终答案。",
-        suit="已有信息足以直接作答的任务。",
+        description="The execution loop calls the model once and uses its response as the final answer.",
+        suit="Tasks that can be answered directly with the information already available.",
     ),
     MechanismSpec(
         dimension="loop",
         id="react",
-        description="模型逐轮选择 Action，工具结果作为 Observation 返回，直到调用 finish 给出最终答案或触发执行上限。",
-        suit="需要查询工具或根据反馈分步求解的任务。",
+        description=(
+            "The model selects an Action each round and receives tool results as Observations. "
+            "The loop continues until the model calls finish to give the final answer "
+            "or reaches the execution limit."
+        ),
+        suit="Tasks that require tool queries or step-by-step problem solving guided by feedback.",
     ),
     MechanismSpec(
         dimension="planning",
         id="none",
-        description="跳过任务开始时的计划生成。",
-        suit="步骤简单、无需预先规划的任务。",
+        description="Skips plan generation at the start of the task.",
+        suit="Tasks with simple steps that require no advance planning.",
     ),
     MechanismSpec(
         dimension="planning",
         id="plan",
-        description="在任务开始时生成一份编号计划，供后续执行参考。",
-        suit="包含多个步骤、需要先理清执行顺序的任务。",
+        description="Generates a numbered plan at the start of the task to guide execution.",
+        suit="Tasks with multiple steps that need to be put in order before execution.",
     ),
     MechanismSpec(
         dimension="compaction",
         id="threshold_summary",
-        description="达到阈值时摘要前部约80%的内容，保留近期原文。",
-        suit="主要依赖近期进展对话的任务。",
+        description=(
+            "When the threshold is reached, summarizes about the first 80% of the content "
+            "and retains the recent text verbatim."
+        ),
+        suit="Tasks that rely mainly on recent discussion of progress.",
     ),
     MechanismSpec(
         dimension="compaction",
         id="summarize_middle",
-        description="达到阈值时摘要中间约60%的内容，保留头尾原文。",
-        suit="需要同时保留初始要求和近期进展对话的任务。",
+        description=(
+            "When the threshold is reached, summarizes about the middle 60% of the content "
+            "and retains the beginning and end verbatim."
+        ),
+        suit="Tasks that need to retain both the initial requirements and recent discussion of progress.",
     ),
     MechanismSpec(
         dimension="multi_agent",
         id="none",
-        description="由一个Agent完成任务。",
-        suit="各步骤紧密关联、适合由同一个Agent连续处理的任务。",
+        description="A single agent completes the task.",
+        suit="Tasks with closely related steps best handled in sequence by the same agent.",
     ),
     MechanismSpec(
         dimension="multi_agent",
         id="embedded_subagent",
-        description="主 Agent 可在 ReAct 循环中调用 delegate_subagent，子 Agent 完成后将结果返回给主 Agent。",
-        suit="执行途中才发现需要单独处理某个子问题的任务。",
+        description=(
+            "The main agent can call delegate_subagent during the ReAct loop. "
+            "The subagent returns its result to the main agent when it finishes."
+        ),
+        suit="Tasks where a subproblem requiring separate handling emerges during execution.",
     ),
     MechanismSpec(
         dimension="multi_agent",
         id="leader_parallel",
-        description="Leader直接作答或并行派发一批1至4个子任务，再汇总结果。",
-        suit="可以拆成独立子问题并行求解的任务。",
+        description=(
+            "The leader answers directly or assigns a batch of one to four subtasks "
+            "to run in parallel, then combines their results."
+        ),
+        suit="Tasks that can be divided into independent subproblems and solved in parallel.",
     ),
     MechanismSpec(
         dimension="memory",
         id="none",
-        description="跳过记忆检索和任务结束时的记忆写入判断。",
-        suit="当前输入已包含所需背景的任务。",
+        description="Skips memory retrieval and the decision at the end of the task about whether to write to memory.",
+        suit="Tasks whose current input already contains the necessary context.",
     ),
     MechanismSpec(
         dimension="memory",
         id="memory",
-        description="首轮按适用条件检索并注入记忆，作答后判断是否保存可复用经验。",
-        suit="需要记忆提供相关经验的任务。",
+        description=(
+            "In the first round, retrieves memory entries based on their applicability conditions "
+            "and adds them to the context. After answering, decides whether to save reusable lessons."
+        ),
+        suit="Tasks that need relevant lessons from memory.",
     ),
 )
 

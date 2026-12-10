@@ -1,5 +1,5 @@
 # Frozen before inspecting Test. All algorithms share this budget and executor.
-model: glm-5.3-flash
+target_model: glm-5.3-flash
 worker_model: glm-5.3-flash
 algorithm_adapter_version: independent-v0.5
 executor_version: miniagent-resources-v1

@@ -53,7 +53,8 @@ class CompactionMechanism:
         if not model_name:
             raise CompactionFailure("OPTRSI_COMPACT_MODEL is not configured")
         if self._model is None:
-            self._model = OpenAICompatibleClient(model=model_name)
+            options = {} if context.auxiliary_timeout is None else {"timeout": context.auxiliary_timeout}
+            self._model = OpenAICompatibleClient(model=model_name, **options)
         try:
             summary = context.call_auxiliary_model(
                 self._model,

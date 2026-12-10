@@ -1,6 +1,6 @@
 algorithm: skillopt
 benchmark: searchqa
-model: local-heuristic
+target_model: local-heuristic
 seed: 42
 train_samples: 8
 dev_samples: 4

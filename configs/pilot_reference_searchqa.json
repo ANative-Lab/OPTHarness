@@ -9,6 +9,7 @@
   "optimizer_train_samples": null,
   "max_optimizer_calls": 4096,
   "optimization_rounds": 2,
+  "mechanism_rounds": 2,
   "mode": "pilot",
   "experiment_class": "pilot",
   "data_source": "public",
@@ -23,9 +24,9 @@
   "worker_temperature": 0.3,
   "reuse_baseline": true,
   "automatic_resume": true,
-  "parallel_workers": 8,
+  "parallel_workers": 4,
   "benchmark": "searchqa",
   "algorithm": "skillopt",
-  "model": "glm-5.3-flash",
-  "worker_model": "glm-5.3-flash"
+  "worker_model": "glm-5.3-flash",
+  "target_model": "glm-5.3-flash"
 }

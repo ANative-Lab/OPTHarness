@@ -9,9 +9,9 @@ from .hooks import Hooks
 
 
 PLANNING_PROMPT = (
-    "为给定任务制定一份简明、可执行的计划，供后续 Agent 使用。\n"
-    "按执行顺序列出完成任务所需的步骤，每行一个步骤，从 1. 开始连续编号。\n"
-    "只输出编号后的计划步骤。"
+    "Create a concise, actionable plan for the agent that will carry out the given task.\n"
+    "List the steps needed to complete the task in execution order, one per line, using consecutive numbering starting with '1.'.\n"
+    "Output only the numbered steps."
 )
 
 
@@ -28,7 +28,8 @@ class PlanningMechanism:
         if not model_name:
             raise PlanningFailure("OPTRSI_PLAN_MODEL is not configured")
 
-        self._model = OpenAICompatibleClient(model=model_name)
+        options = {} if context.auxiliary_timeout is None else {"timeout": context.auxiliary_timeout}
+        self._model = OpenAICompatibleClient(model=model_name, **options)
         messages = [
             {"role": "system", "content": PLANNING_PROMPT},
             {"role": "user", "content": context.task.question},

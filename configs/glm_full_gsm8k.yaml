@@ -5,7 +5,7 @@ mode: full
 experiment_class: full
 data_source: public
 data_dir: data/full_v3
-model: glm-5.3-flash
+target_model: glm-5.3-flash
 worker_model: glm-5.3-flash
 seed: 42
 train_samples: 32

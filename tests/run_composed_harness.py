@@ -49,6 +49,10 @@ def load_test_samples(config, benchmark):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, help="Experiment configuration (.yaml, .yml or .json)")
+    parser.add_argument(
+        "--sample-ids-file",
+        help="Optional text file containing sample IDs to evaluate, one per line",
+    )
     args = parser.parse_args(argv)
     config = load_config(args.config, {"out_harness": None})
     composer_name = (config.get("composer_model", os.getenv("OPTRSI_COMPOSER_MODEL")) or "").strip()
@@ -58,6 +62,21 @@ def main(argv=None):
     benchmark = get_benchmark(config["benchmark"], config["benchmark_scoring_version"])
     benchmark.input_harness = config["harness_version"]
     test = load_test_samples(config, benchmark)
+    if args.sample_ids_file:
+        requested_ids = {
+            line.strip()
+            for line in Path(args.sample_ids_file).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        }
+        available = {sample.id: sample for sample in test}
+        unknown_ids = requested_ids - available.keys()
+        if unknown_ids:
+            parser.error(f"Unknown sample IDs: {', '.join(sorted(unknown_ids))}")
+        test = [sample for sample in test if sample.id in requested_ids]
+        if len(test) != len(requested_ids):
+            parser.error("Sample ID file contains duplicate or empty selection")
+        if not test:
+            parser.error("Sample ID file selected no tasks")
     registry = MechanismRegistry.with_builtins()
     composer = OpenAICompatibleClient(
         model=composer_name, timeout=config["timeout"], retries=config["retries"],
@@ -74,13 +93,29 @@ def main(argv=None):
         resources["executor_version"] = config["executor_version"]
     snapshot = AgentSnapshot("Answer the question concisely and accurately.", resources=resources)
 
+    runtime, tools = AgentRuntime, []
+    if benchmark.name == "workbuddy_code":
+        from optrsi.benchmarks.workbuddy.code import runtime_components
+        runtime, tools = runtime_components()
+        snapshot.system_prompt = "Complete the requested changes in the task workspace."
+
     started = perf_counter()
-    with Store(config.get("db_path", "runs/optrsi.db")) as store:
-        agent = AgentRuntime(
+    with Store(config.get("db_path", "runs/optrsi.db"), tools=tools) as store:
+        agent = runtime(
             make_client(config), snapshot, store=store, mechanism_registry=registry,
             config_for_sample=config_for_sample,
+            auxiliary_timeout=config["timeout"],
+            auxiliary_max_tokens=config["max_tokens"],
         )
         agent.parallel_workers = int(config["parallel_workers"])
+        def record_prediction(row):
+            print(json.dumps({"task_result": row}, ensure_ascii=False), file=sys.stderr, flush=True)
+            if row.get("error"):
+                raise RuntimeError(
+                    f"Task {row['sample_id']} failed ({row.get('error_category')}): {row['error']}"
+                )
+
+        agent.on_prediction = record_prediction
         result = agent.evaluate(benchmark, test)
     report = {
         "config": args.config,

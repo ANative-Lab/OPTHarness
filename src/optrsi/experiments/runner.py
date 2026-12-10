@@ -10,6 +10,7 @@ import threading
 import uuid
 import time
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict
 import fcntl
@@ -21,12 +22,13 @@ from optrsi.core import AgentSnapshot, OptimizationResult, uid
 from optrsi.models import OpenAICompatibleClient, ModelError, Usage
 from optrsi.storage import Storage, Store
 from optrsi.harness.harness_config import HarnessConfig
-from optrsi.harness.composer import ComposerFailure, compose
+from optrsi.harness.composer import COMPOSER_MAX_RETRIES, ComposerFailure, compose
 from optrsi.harness.mechanism_registry import MechanismRegistry
 from optrsi.evaluation.comparison import compare_results
 from .recovery import CheckpointAgent, CheckpointWorker, resolved_prediction
 from .mechanism_evolution import (
-    BATCH_SIZE as MECHANISM_BATCH_SIZE, accept_candidate, performance,
+    BATCH_SIZE as MECHANISM_BATCH_SIZE, PROPOSAL_FORMAT_RETRIES, TOKEN_GROWTH_LIMIT,
+    MechanismProposalFormatError, accept_candidate, performance,
     propose_suit_updates, registry_data, registry_from_data, registry_version,
 )
 from optrsi.protocol import comparison_protocol, fingerprint, standard_class, PROTOCOL_VERSION, HARNESS_VERSION
@@ -35,9 +37,11 @@ class ExperimentStopped(RuntimeError): pass
 
 logger = logging.getLogger(__name__)
 
+JOINT_EVOLUTION_VERSION = 'skillopt-joint-v1'
+
 DEFAULTS = dict(seed=42, train_samples=8, dev_samples=4, test_samples=8,
     optimization_rounds=1, repetitions=1, algorithm='skillopt', benchmark='searchqa',
-    model=os.getenv('OPTRSI_TARGET_MODEL','glm-5.3-flash'),
+    target_model=os.getenv('OPTRSI_TARGET_MODEL','glm-5.3-flash'),
     worker_model=os.getenv('OPTRSI_WORKER_MODEL','glm-5.3-flash'), mode='pilot',
     experiment_class='custom', timeout=180, retries=2, max_api_requests=None,
     max_total_tokens=None, parallel_workers=8, temperature=.2, worker_temperature=.3,
@@ -51,7 +55,13 @@ def load_config(path=None, overrides=None):
     if path:
         import yaml
         with open(path,encoding='utf-8') as f: explicit.update(yaml.safe_load(f) or {})
-    explicit.update(overrides or {}); cfg.update(explicit)
+    explicit.update(overrides or {})
+    cfg.update(explicit)
+    # ``model`` remains accepted for saved and programmatic configurations.
+    # New configuration files use the more explicit ``target_model`` name.
+    if 'target_model' not in explicit and 'model' in explicit:
+        cfg['target_model'] = explicit['model']
+    cfg['model'] = cfg['target_model']
     # Old saved protocols retain fail-fast output handling. New runs freeze
     # a common bounded output schedule before looking at any Test answers.
     if 'evaluation_version' not in explicit and 'max_output_tokens' not in explicit:
@@ -79,7 +89,7 @@ def load_config(path=None, overrides=None):
         cfg['algorithm_adapter_version']='independent-v0.2'
     for k in ('api_key','worker_api_key'):
         if cfg.get(k)=='<configured-via-local-env>': cfg.pop(k)
-    if 'worker_model' not in explicit and 'model' in explicit: cfg['worker_model']=cfg['model']
+    if 'worker_model' not in explicit and ('target_model' in explicit or 'model' in explicit): cfg['worker_model']=cfg['target_model']
     if cfg.get('optimizer_train_samples') is not None and (not isinstance(cfg['optimizer_train_samples'],int) or cfg['optimizer_train_samples']<=0): raise ValueError('optimizer_train_samples must be null or a positive integer')
     if cfg.get('optimizer_train_samples') is not None and cfg['optimizer_train_samples']>cfg['train_samples']:raise ValueError('Optimizer training budget exceeds Train pool')
     if cfg.get('max_optimizer_calls') is not None and (type(cfg['max_optimizer_calls']) is not int or cfg['max_optimizer_calls']<=0):raise ValueError('max_optimizer_calls must be a positive integer')
@@ -87,6 +97,8 @@ def load_config(path=None, overrides=None):
     if cfg.get('unchanged_snapshot_policy') not in ('reuse-baseline','repeat-test'): raise ValueError('Unknown unchanged_snapshot_policy')
     for key in ('train_samples','dev_samples','test_samples','optimization_rounds','retries','recovery_passes'):
         if not isinstance(cfg[key],int) or cfg[key]<0: raise ValueError(f'{key} must be a nonnegative integer')
+    if 'mechanism_rounds' in cfg and (type(cfg['mechanism_rounds']) is not int or cfg['mechanism_rounds'] < 1):
+        raise ValueError('mechanism_rounds must be a positive integer')
     for key in ('timeout','parallel_workers','max_tokens','worker_max_tokens'):
         if not isinstance(cfg[key],(int,float)) or not math.isfinite(cfg[key]) or cfg[key]<=0: raise ValueError(f'{key} must be positive and finite')
     for key in ('max_api_requests','max_total_tokens'):
@@ -155,9 +167,12 @@ class BudgetGuard:
                         with self.storage.lock:
                             rows=self.storage.conn.execute("SELECT payload FROM events WHERE run_id=? AND kind='progress' AND json_extract(payload,'$.phase')=? AND json_extract(payload,'$.sample_id')=?",(self.run_id,task['phase'],task['sample_id'])).fetchall()
                         state=dict(task,attempts=sum(json.loads(r[0]).get('requests',0) for r in rows))
-                    limit=(self.cfg['retries']+1+expansion_steps)*(self.cfg['recovery_passes']+1)
+                    passes = self.cfg['recovery_passes'] + 1
+                    if self.role == 'mechanism':
+                        passes = max(passes, PROPOSAL_FORMAT_RETRIES + 1)
+                    limit=(self.cfg['retries']+1+expansion_steps)*passes
                     if self.role == 'composer':
-                        limit *= 2  # Initial selection and one format correction.
+                        limit *= 1 + COMPOSER_MAX_RETRIES
                     if self.cfg.get('out_harness') and self.role == 'target':
                         limit *= self.cfg['out_harness_options']['max_turns']
                     if state['attempts']>=limit:
@@ -240,7 +255,11 @@ def _execute(cfg,storage,run_id):
             "loop": "direct", "planning": "none", "compaction": "threshold_summary",
             "multi_agent": "none", "memory": "none",
         })
-        benchmark=get_benchmark(cfg['benchmark'],cfg['benchmark_scoring_version']); algorithm=get_algorithm(cfg['algorithm'],cfg['algorithm_adapter_version']); algorithm.seed=cfg['optimizer_seed']
+        benchmark=get_benchmark(cfg['benchmark'],cfg['benchmark_scoring_version'])
+        algorithm = None
+        if cfg['algorithm'] is not None:
+            algorithm = get_algorithm(cfg['algorithm'], cfg['algorithm_adapter_version'])
+            algorithm.seed = cfg['optimizer_seed']
         # Validate entire native pools before Baseline reuse or any API request.
         # Pilot sampling must not hide duplicate identities outside its subset.
         if cfg.get('split_policy') == 'upstream-train-holdout-v1':
@@ -253,7 +272,7 @@ def _execute(cfg,storage,run_id):
         if storage.read_checkpoint(run_id,'legacy_usage') is None: storage.checkpoint(run_id,'legacy_usage',storage.event_usage(run_id))
         old=storage.read_checkpoint(run_id,'budget_state') or storage.event_usage(run_id)
         budget=dict(lock=threading.RLock(),requests=old.get('requests',0),tokens=old.get('tokens',old.get('input_tokens',0)+old.get('output_tokens',0))+old.get('reserved_tokens',0),reserved_tokens=0,reserved_cost=0.,cost_usd=(old.get('cost_usd') or 0)+(old.get('reserved_cost') or 0))
-        model=BudgetGuard(make_client(cfg),budget,cfg,storage,run_id,'target'); worker=BudgetGuard(make_worker(cfg),budget,cfg,storage,run_id,'worker')
+        model=BudgetGuard(make_client(cfg),budget,cfg,storage,run_id,'target')
         identity = storage.read_checkpoint(run_id, 'evaluation_identity')
         if external_class:
             cfg.pop('harness_config', None)
@@ -275,13 +294,27 @@ def _execute(cfg,storage,run_id):
                     cfg['mechanism_model'] = os.getenv('OPTRSI_MECHANISM_MODEL', '').strip()
         else:
             cfg['mechanism_model'] = None
+        joint_evolution = False
         if cfg.get('mechanism_model'):
-            cfg.update(
-                mechanism_evolution_version="suit-batch-v1",
-                mechanism_batch_size=MECHANISM_BATCH_SIZE,
-                mechanism_token_growth_limit=0.30,
+            joint_evolution = (
+                algorithm is not None and hasattr(algorithm, 'propose_skill')
+                and cfg['optimization_rounds'] > 0
+                and (identity is None or identity['protocol']['settings'].get(
+                    'mechanism_evolution_version',
+                ) == JOINT_EVOLUTION_VERSION)
             )
-        agent_options = dict(config=harness_config, store=harness_store)
+            if joint_evolution:
+                if cfg.get('mechanism_rounds', cfg['optimization_rounds']) != cfg['optimization_rounds']:
+                    raise ValueError('Joint evolution requires matching mechanism_rounds and optimization_rounds')
+                if not cfg['train_samples'] or not cfg['dev_samples']:
+                    raise ValueError('Joint evolution requires nonempty Train and Dev splits')
+            mechanism_version = 'suit-batch-v2' if 'mechanism_rounds' in cfg else 'suit-batch-v1'
+            cfg.update(
+                mechanism_evolution_version=JOINT_EVOLUTION_VERSION if joint_evolution else mechanism_version,
+                mechanism_batch_size=MECHANISM_BATCH_SIZE,
+                mechanism_token_growth_limit=TOKEN_GROWTH_LIMIT,
+            )
+        agent_options = dict(config=harness_config, store=harness_store, auxiliary_timeout=cfg['timeout'])
         def make_agent(snapshot):
             if external_class:
                 return external_class(model, snapshot, settings=cfg)
@@ -309,10 +342,17 @@ def _execute(cfg,storage,run_id):
                 check_cancel()
                 version = registry_version(registry)
                 name = f'harness-config-{version}-{sample.id}'
+                fallback = HarnessConfig(mechanisms={
+                    'loop': 'direct',
+                    'planning': 'none',
+                    'compaction': 'threshold_summary',
+                    'multi_agent': 'none',
+                    'memory': 'none',
+                })
                 saved = storage.read_checkpoint(run_id, name)
                 if saved is not None:
                     if 'error' in saved:
-                        raise ComposerFailure(saved['error'])
+                        return HarnessConfig.from_checkpoint(saved.get('fallback_config', asdict(fallback)))
                     return HarnessConfig.from_checkpoint(saved['config'])
                 try:
                     with composer.task_context(f'composer-{version}', sample.id):
@@ -321,8 +361,11 @@ def _execute(cfg,storage,run_id):
                     check_cancel()
                     if isinstance(exc.__cause__, ModelError) and exc.__cause__.category == 'budget':
                         raise exc.__cause__
-                    storage.checkpoint(run_id, name, {'error': str(exc)})
-                    raise
+                    storage.checkpoint(run_id, name, {
+                        'error': str(exc),
+                        'fallback_config': asdict(fallback),
+                    })
+                    return fallback
                 storage.checkpoint(run_id, name, {'config': asdict(config)})
                 return config
 
@@ -458,13 +501,26 @@ def _execute(cfg,storage,run_id):
             failures=sum(not resolved_prediction(r) for r in rows['rows'])
             if failures: raise ModelError(f'Target model failed on {failures}/{len(test)} {name} tasks','target_model')
         validate_phase(baseline,'baseline'); storage.event(run_id,'baseline',{'score':baseline['score'],'count':baseline['count']})
+        before = after = snapshot
+        optimizer_trajectory = []
+        agent_trajectory = []
+        worker_usage = Usage().to_dict()
+        worker_model = None
         mechanism_evolution_result = None
         if composer_model and cfg.get('mechanism_model'):
             evolution_state = storage.read_checkpoint(run_id, 'mechanism-evolution')
+            mechanism_rounds = cfg['optimization_rounds'] if joint_evolution else cfg.get('mechanism_rounds', 1)
+            versioned_rounds = joint_evolution or 'mechanism_rounds' in cfg
+            round_train = optimizer_train if joint_evolution else train
+            incumbent_snapshot = snapshot
+            skill_state = {}
+            next_round = 0
+            round_candidates = []
             previous_opinions = []
             evolution_history = []
             current_validation = None
             next_batch = 0
+            incumbent_phase = f'mechanism-validation-{registry_version(registry)}'
             if evolution_state is not None:
                 registry = registry_from_data(evolution_state['registry'])
                 agent_options['mechanism_registry'] = registry
@@ -472,6 +528,14 @@ def _execute(cfg,storage,run_id):
                 evolution_history = evolution_state['history']
                 current_validation = evolution_state['current_validation']
                 next_batch = evolution_state['next_batch']
+                next_round = evolution_state.get('next_round', 0)
+                round_candidates = evolution_state.get('round_candidates', [])
+                incumbent_phase = evolution_state.get(
+                    'incumbent_phase', f'mechanism-validation-{registry_version(registry)}',
+                )
+                if joint_evolution:
+                    skill_state = evolution_state['skill_state']
+                    incumbent_snapshot = AgentSnapshot(**skill_state['snapshot'])
             mechanism_client = BudgetGuard(
                 OpenAICompatibleClient(
                     base_url=cfg.get('base_url'),
@@ -486,56 +550,31 @@ def _execute(cfg,storage,run_id):
                 budget, cfg, storage, run_id, 'mechanism',
             )
 
-            def evaluate_registry(candidate_registry, version, label):
+            def evaluate_registry(candidate_registry, phase, label, candidate_snapshot):
                 nonlocal registry
                 prior_registry = registry
                 registry = candidate_registry
                 agent_options['mechanism_registry'] = registry
                 try:
-                    agent = make_agent(snapshot)
+                    agent = make_agent(candidate_snapshot)
                     agent.parallel_workers = int(cfg['parallel_workers'])
-                    phase = f'mechanism-validation-{version}'
                     result = run_phase(agent, phase, dev)
                     actual = {row['sample_id'] for row in result['rows']}
                     if actual != {sample.id for sample in dev} or any(row.get('error') for row in result['rows']):
                         raise ModelError(f'{label} mechanism validation did not complete successfully', 'mechanism')
-                    return performance(result['rows'], benchmark), result
+                    metrics = performance(result['rows'], benchmark)
+                    if joint_evolution:
+                        metrics['algorithm_score'] = result['score']
+                    return metrics, result
                 finally:
                     registry = prior_registry
                     agent_options['mechanism_registry'] = registry
 
-            if evolution_state is None:
-                current_version = registry_version(registry)
-                current_validation, _ = evaluate_registry(
-                    registry, current_version, 'Current registry',
-                )
-                evolution_state = {
-                    'registry': registry_data(registry),
-                    'registry_version': current_version,
-                    'next_batch': 0,
-                    'previous_opinions': [],
-                    'history': [],
-                    'current_validation': current_validation,
-                }
-                storage.checkpoint(run_id, 'mechanism-evolution', evolution_state)
-
-            ordered_train = train
-            for batch_index, start in enumerate(range(0, len(ordered_train), MECHANISM_BATCH_SIZE)):
-                if batch_index < next_batch:
-                    continue
-                batch = ordered_train[start:start + MECHANISM_BATCH_SIZE]
-                incumbent_version = registry_version(registry)
-                batch_phase = f'mechanism-train-{batch_index}-{incumbent_version}'
-                agent = make_agent(snapshot)
-                agent.memory_scope = 'mechanism-training'
-                agent.parallel_workers = int(cfg['parallel_workers'])
-                batch_result = run_phase(agent, batch_phase, batch)
-                rows_by_id = {row['sample_id']: row for row in batch_result['rows']}
-                if set(rows_by_id) != {sample.id for sample in batch}:
-                    raise ValueError(f'Mechanism training batch {batch_index} is incomplete')
-                records = []
-                for sample in batch:
-                    row = rows_by_id[sample.id]
+            def propose_mechanisms(round_index, round_prefix, incumbent_version, train_result):
+                rows = {row['sample_id']: row for row in train_result['rows']}
+                all_records = []
+                for sample in round_train:
+                    row = rows[sample.id]
                     events = (
                         harness_store.session.read_events(row['session_id'])
                         if row.get('session_id') else []
@@ -547,7 +586,7 @@ def _execute(cfg,storage,run_id):
                         }
                         for event in events
                     ]
-                    records.append({
+                    all_records.append({
                         'sample_id': sample.id,
                         'task': sample.question,
                         'selected_mechanisms': row.get('harness_config', {}).get('mechanisms'),
@@ -562,128 +601,325 @@ def _execute(cfg,storage,run_id):
                         'total_tokens': row.get('evolution_tokens', 0),
                         'error': row.get('error'),
                     })
-                candidate_name = f'mechanism-candidate-{batch_index}-{incumbent_version}'
-                saved_candidate = storage.read_checkpoint(run_id, candidate_name)
-                if saved_candidate is None:
-                    with mechanism_client.task_context(
-                        f'mechanism-update-batch-{batch_index}', f'batch-{batch_index}',
-                    ):
-                        updates, summary, _ = propose_suit_updates(
-                            mechanism_client, registry, previous_opinions, records,
-                        )
-                    saved_candidate = {'updates': updates, 'summary': summary}
-                    storage.checkpoint(run_id, candidate_name, saved_candidate)
-                previous_opinions.append({
-                    'batch_index': batch_index,
-                    'summary': saved_candidate['summary'],
-                    'updates': saved_candidate['updates'],
-                })
-                evolution_history.append({
-                    'batch_index': batch_index,
-                    'sample_ids': [sample.id for sample in batch],
-                    'registry_version': incumbent_version,
-                    'updates': saved_candidate['updates'],
-                    'summary': saved_candidate['summary'],
-                    'status': 'pending_final_validation',
-                })
+                for batch_index, start in enumerate(range(0, len(round_train), MECHANISM_BATCH_SIZE)):
+                    if batch_index < next_batch:
+                        continue
+                    batch = round_train[start:start + MECHANISM_BATCH_SIZE]
+                    records = all_records[start:start + MECHANISM_BATCH_SIZE]
+                    candidate_name = f'mechanism-candidate-{round_prefix}{batch_index}-{incumbent_version}'
+                    saved_candidate = storage.read_checkpoint(run_id, candidate_name)
+                    if saved_candidate is None:
+                        format_error_name = f'{candidate_name}-format-error'
+                        format_error = storage.read_checkpoint(run_id, format_error_name) or {'attempts': 0}
+                        try:
+                            with mechanism_client.task_context(
+                                f'mechanism-update-batch-{round_prefix}{batch_index}', f'batch-{batch_index}',
+                            ):
+                                while format_error['attempts'] <= PROPOSAL_FORMAT_RETRIES:
+                                    try:
+                                        updates, summary, _ = propose_suit_updates(
+                                            mechanism_client, registry, previous_opinions, records,
+                                        )
+                                    except MechanismProposalFormatError as exc:
+                                        format_error = {
+                                            'category': 'format',
+                                            'message': str(exc),
+                                            'attempts': format_error['attempts'] + 1,
+                                        }
+                                        storage.checkpoint(run_id, format_error_name, format_error)
+                                    else:
+                                        saved_candidate = {'updates': updates, 'summary': summary}
+                                        break
+                                else:
+                                    check_cancel()
+                                    saved_candidate = {
+                                        'proposal': None,
+                                        'updates': [],
+                                        'summary': None,
+                                        'proposal_error': format_error,
+                                    }
+                        except ModelError as exc:
+                            if exc.category not in ('task_exhausted', 'provider', 'timeout', 'network', 'rate_limit') and (
+                                exc.category not in ('request', 'server')
+                                or exc.status not in (408, 425, 500, 502, 503, 504, 524)
+                            ):
+                                raise
+                            check_cancel()
+                            saved_candidate = {
+                                'proposal': None,
+                                'updates': [],
+                                'summary': None,
+                                'proposal_error': {'category': exc.category, 'message': str(exc)},
+                            }
+                        storage.checkpoint(run_id, candidate_name, saved_candidate)
+                    proposal_failed = 'proposal_error' in saved_candidate
+                    if not proposal_failed:
+                        previous_opinions.append({
+                            'batch_index': batch_index,
+                            'summary': saved_candidate['summary'],
+                            'updates': saved_candidate['updates'],
+                        })
+                    evolution_history.append({
+                        'round': round_index + 1,
+                        'batch_index': batch_index,
+                        'sample_ids': [sample.id for sample in batch],
+                        'registry_version': incumbent_version,
+                        **saved_candidate,
+                        'status': 'proposal_skipped' if proposal_failed else 'pending_final_validation',
+                    })
+                    batch_state = {
+                        'registry': registry_data(registry),
+                        'registry_version': incumbent_version,
+                        'next_round': round_index,
+                        'next_batch': batch_index + 1,
+                        'round_candidates': round_candidates,
+                        'incumbent_phase': incumbent_phase,
+                        'previous_opinions': previous_opinions,
+                        'history': evolution_history,
+                        'current_validation': current_validation,
+                    }
+                    if joint_evolution:
+                        batch_state['skill_state'] = skill_state
+                    storage.checkpoint(run_id, 'mechanism-evolution', batch_state)
+                    storage.event(run_id, 'mechanism_evolution_batch', evolution_history[-1])
+
+            if joint_evolution:
+                worker = BudgetGuard(make_worker(cfg), budget, cfg, storage, run_id, 'worker')
+                worker_model = worker.model
+                algorithm.evaluation_contract = benchmark.metric_manifest()
+                if algorithm.adapter_version == 'independent-v0.5':
+                    algorithm._generated = []
+                allowance = cfg.get('max_optimizer_calls')
+                allowance_reached = False
+
+            if evolution_state is None:
+                can_evaluate_incumbent = not joint_evolution or allowance is None or len(dev) <= allowance
+                if can_evaluate_incumbent:
+                    current_validation, _ = evaluate_registry(registry, incumbent_phase, 'Current registry', snapshot)
                 evolution_state = {
                     'registry': registry_data(registry),
-                    'registry_version': incumbent_version,
-                    'next_batch': batch_index + 1,
+                    'registry_version': registry_version(registry),
+                    'next_batch': 0,
+                    'previous_opinions': [],
+                    'history': [],
+                    'current_validation': current_validation,
+                }
+                if joint_evolution:
+                    skill_state = {
+                        'snapshot': snapshot.to_dict(), 'guidance': '', 'rejected': [],
+                        'trace': [{
+                            'event': 'selection_baseline', 'split': 'dev',
+                            'score': current_validation['algorithm_score'],
+                            'sample_ids': [sample.id for sample in dev], 'snapshot': snapshot.to_dict(),
+                        }] if can_evaluate_incumbent else [],
+                        'worker_usage': Usage().to_dict(),
+                        'target_tasks': len(dev) if can_evaluate_incumbent else 0, 'worker_proposals': 0,
+                        'phases': [incumbent_phase] if can_evaluate_incumbent else [],
+                    }
+                    evolution_state['skill_state'] = skill_state
+                storage.checkpoint(run_id, 'mechanism-evolution', evolution_state)
+
+            for round_index in range(next_round, mechanism_rounds):
+                round_prefix = f'round-{round_index + 1}-' if versioned_rounds else ''
+                round_history_start = len(evolution_history) - next_batch
+                if joint_evolution and allowance is not None:
+                    used = skill_state['target_tasks'] + skill_state['worker_proposals']
+                    if used + len(round_train) + len(dev) + 3 > allowance:
+                        allowance_reached = True
+                        break
+                incumbent_version = registry_version(registry)
+                train_phase = f'mechanism-train-{round_prefix}{incumbent_version}'
+                train_agent = make_agent(incumbent_snapshot)
+                train_agent.memory_scope = 'mechanism-training'
+                train_agent.parallel_workers = int(cfg['parallel_workers'])
+                train_result = run_phase(train_agent, train_phase, round_train)
+                if {row['sample_id'] for row in train_result['rows']} != {sample.id for sample in round_train}:
+                    raise ValueError(f'Mechanism training round {round_index + 1} is incomplete')
+                if joint_evolution:
+                    if any(row.get('error') for row in train_result['rows']):
+                        raise ModelError('Joint training contains failed predictions', 'optimizer')
+                    algorithm.worker_model = CheckpointWorker(
+                        worker, storage, run_id, prefix=f'joint-worker-{round_prefix}',
+                    )
+                    algorithm.worker_usage = Usage(**skill_state['worker_usage'])
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        skill = pool.submit(
+                            algorithm.propose_skill, incumbent_snapshot, train_result,
+                            round_index, skill_state['guidance'], skill_state['rejected'],
+                        )
+                        mechanisms = pool.submit(
+                            propose_mechanisms, round_index, round_prefix, incumbent_version, train_result,
+                        )
+                        proposed_snapshot, skill_proposal = skill.result()
+                        mechanisms.result()
+                else:
+                    propose_mechanisms(round_index, round_prefix, incumbent_version, train_result)
+                    proposed_snapshot = None
+                candidate_snapshot = proposed_snapshot or incumbent_snapshot
+
+                final_candidate_name = f'mechanism-{round_prefix}final-candidate'
+                final_candidate = storage.read_checkpoint(run_id, final_candidate_name)
+                if final_candidate is None:
+                    merged_updates = {}
+                    for opinion in previous_opinions:
+                        for update in opinion['updates']:
+                            merged_updates[(update['dimension'], update['id'])] = update
+                    candidate_registry = registry.update_suits(list(merged_updates.values()))
+                    candidate_version = registry_version(candidate_registry)
+                    candidate_validation = current_validation
+                    candidate_rows = []
+                    accepted = False
+                    decision = 'candidate combination did not change' if joint_evolution else 'candidate registry did not change'
+                    candidate_phase = f'mechanism-validation-{round_prefix}{candidate_version}'
+                    if proposed_snapshot is not None:
+                        candidate_phase += f'-{fingerprint(candidate_snapshot.to_dict())}'
+                    evaluated_candidate = candidate_version != incumbent_version or proposed_snapshot is not None
+                    if evaluated_candidate:
+                        candidate_validation, validation_result = evaluate_registry(
+                            candidate_registry, candidate_phase,
+                            'Joint candidate' if joint_evolution else 'Final candidate registry', candidate_snapshot,
+                        )
+                        candidate_rows = validation_result['rows']
+                        accepted, decision = accept_candidate(current_validation, candidate_validation)
+                        if joint_evolution and accepted and candidate_validation['algorithm_score'] <= current_validation['algorithm_score']:
+                            accepted = False
+                            decision = 'SkillOpt validation score did not improve'
+                    incumbent_rows = storage.predictions_for(run_id, incumbent_phase)
+                    incumbent_by_id = {row['sample_id']: row for row in incumbent_rows}
+                    candidate_by_id = {row['sample_id']: row for row in candidate_rows}
+                    final_candidate = {
+                        'registry': registry_data(candidate_registry),
+                        'registry_version': candidate_version,
+                        'updates': list(merged_updates.values()),
+                        'validation': candidate_validation,
+                        'changed_task_count': sum(
+                            incumbent_by_id[sample.id].get('harness_config', {}).get('mechanisms')
+                            != candidate_by_id[sample.id].get('harness_config', {}).get('mechanisms')
+                            for sample in dev
+                            if sample.id in incumbent_by_id and sample.id in candidate_by_id
+                        ) if candidate_rows else 0,
+                        'accepted': accepted,
+                        'decision': decision,
+                    }
+                    if joint_evolution:
+                        final_candidate.update(
+                            snapshot=candidate_snapshot.to_dict(),
+                            validation_phase=candidate_phase if evaluated_candidate else None,
+                        )
+                    storage.checkpoint(run_id, final_candidate_name, final_candidate)
+                if joint_evolution:
+                    skill_proposal.update(
+                        dev_score=final_candidate['validation']['algorithm_score'],
+                        incumbent_score=current_validation['algorithm_score'],
+                        accepted=final_candidate['accepted'],
+                    )
+                if final_candidate['accepted']:
+                    registry = registry_from_data(final_candidate['registry'])
+                    agent_options['mechanism_registry'] = registry
+                    current_validation = final_candidate['validation']
+                    incumbent_phase = f'mechanism-validation-{round_prefix}{final_candidate["registry_version"]}'
+                    if joint_evolution:
+                        incumbent_snapshot = AgentSnapshot(**final_candidate['snapshot'])
+                        incumbent_phase = final_candidate['validation_phase']
+                if joint_evolution:
+                    rejected = list(skill_state['rejected'])
+                    guidance = algorithm.update_skill_guidance(
+                        incumbent_snapshot, skill_proposal, skill_state['guidance'], rejected,
+                    )
+                    phases = [*skill_state['phases'], train_phase]
+                    if final_candidate['validation_phase']:
+                        phases.append(final_candidate['validation_phase'])
+                    skill_state = {
+                        'snapshot': incumbent_snapshot.to_dict(), 'guidance': guidance, 'rejected': rejected,
+                        'trace': [*skill_state['trace'], skill_proposal,
+                                  {'round': round_index + 1, 'event': 'slow_guidance', 'guidance': guidance}],
+                        'worker_usage': algorithm.worker_usage.to_dict(),
+                        'target_tasks': skill_state['target_tasks'] + len(round_train) + (
+                            len(dev) if final_candidate['validation_phase'] else 0
+                        ),
+                        'worker_proposals': skill_state['worker_proposals'] + algorithm.worker_model.index,
+                        'phases': phases,
+                    }
+                for record in evolution_history[round_history_start:]:
+                    record['final_candidate_version'] = final_candidate['registry_version']
+                    record['final_candidate_accepted'] = final_candidate['accepted']
+                    record['final_decision'] = final_candidate['decision']
+                round_candidates.append({'round': round_index + 1, **final_candidate})
+                next_batch = 0
+                previous_opinions = []
+                evolution_state = {
+                    'registry': registry_data(registry),
+                    'registry_version': registry_version(registry),
+                    'next_round': round_index + 1,
+                    'next_batch': next_batch,
+                    'round_candidates': round_candidates,
+                    'incumbent_phase': incumbent_phase,
                     'previous_opinions': previous_opinions,
                     'history': evolution_history,
                     'current_validation': current_validation,
+                    'final_candidate': final_candidate,
                 }
+                if joint_evolution:
+                    evolution_state['skill_state'] = skill_state
                 storage.checkpoint(run_id, 'mechanism-evolution', evolution_state)
-                storage.event(run_id, 'mechanism_evolution_batch', evolution_history[-1])
-
-            final_candidate = storage.read_checkpoint(run_id, 'mechanism-final-candidate')
-            if final_candidate is None:
-                merged_updates = {}
-                for opinion in previous_opinions:
-                    for update in opinion['updates']:
-                        merged_updates[(update['dimension'], update['id'])] = update
-                candidate_registry = registry.update_suits(list(merged_updates.values()))
-                candidate_version = registry_version(candidate_registry)
-                candidate_validation = current_validation
-                candidate_rows = []
-                accepted = False
-                decision = 'candidate registry did not change'
-                if candidate_version != registry_version(registry):
-                    candidate_validation, validation_result = evaluate_registry(
-                        candidate_registry, candidate_version, 'Final candidate registry',
-                    )
-                    candidate_rows = validation_result['rows']
-                    accepted, decision = accept_candidate(current_validation, candidate_validation)
-                incumbent_rows = storage.predictions_for(
-                    run_id, f'mechanism-validation-{registry_version(registry)}',
-                )
-                incumbent_by_id = {row['sample_id']: row for row in incumbent_rows}
-                candidate_by_id = {row['sample_id']: row for row in candidate_rows}
-                final_candidate = {
-                    'registry': registry_data(candidate_registry),
-                    'registry_version': candidate_version,
-                    'updates': list(merged_updates.values()),
-                    'validation': candidate_validation,
-                    'changed_task_count': sum(
-                        incumbent_by_id[sample.id].get('harness_config', {}).get('mechanisms')
-                        != candidate_by_id[sample.id].get('harness_config', {}).get('mechanisms')
-                        for sample in dev
-                        if sample.id in incumbent_by_id and sample.id in candidate_by_id
-                    ) if candidate_rows else 0,
-                    'accepted': accepted,
-                    'decision': decision,
-                }
-                storage.checkpoint(run_id, 'mechanism-final-candidate', final_candidate)
-            if final_candidate['accepted']:
-                registry = registry_from_data(final_candidate['registry'])
-                agent_options['mechanism_registry'] = registry
-                current_validation = final_candidate['validation']
-            for record in evolution_history:
-                record['final_candidate_version'] = final_candidate['registry_version']
-                record['final_candidate_accepted'] = final_candidate['accepted']
-                record['final_decision'] = final_candidate['decision']
-            evolution_state = {
-                'registry': registry_data(registry),
-                'registry_version': registry_version(registry),
-                'next_batch': len(list(range(0, len(ordered_train), MECHANISM_BATCH_SIZE))),
-                'previous_opinions': previous_opinions,
-                'history': evolution_history,
-                'current_validation': current_validation,
-                'final_candidate': final_candidate,
-            }
-            storage.checkpoint(run_id, 'mechanism-evolution', evolution_state)
             mechanism_evolution_result = evolution_state
-        checkpoint_options = dict(agent_options)
-        if external_class:
-            checkpoint_options['execution_agent'] = make_agent(AgentSnapshot(**snapshot.to_dict()))
-        agent=CheckpointAgent(model,AgentSnapshot(**snapshot.to_dict()),storage,run_id,cfg['recovery_passes'],**checkpoint_options); agent.parallel_workers=int(cfg['parallel_workers']); algorithm.worker_model=CheckpointWorker(worker,storage,run_id); algorithm.worker_usage=Usage()
-        if checkpoint:
-            opt=OptimizationResult(algorithm.name,AgentSnapshot(**checkpoint['before']),AgentSnapshot(**checkpoint['after']),checkpoint['trajectory']); agent.snapshot=opt.after
-            storage.event(run_id,'optimizer_restored',{'snapshot_key':checkpoint['snapshot_key']})
-        else:
-            active_train_count=len(optimizer_train)
-            evaluations={'skillopt':active_train_count+dev_count,'gepa':active_train_count+2*dev_count,'opro':active_train_count+dev_count,'evoprompt':3*dev_count}
-            optimizer_total=cfg['optimization_rounds']*evaluations.get(algorithm.name,active_train_count+dev_count)
-            if cfg['algorithm_adapter_version'] in ('independent-v0.3','independent-v0.4','independent-v0.5'):
-                rounds=cfg['optimization_rounds']
-                optimizer_total=({'skillopt':dev_count+rounds*(active_train_count+dev_count),'gepa':dev_count+rounds*(2*min(4,active_train_count)+dev_count),'opro':active_train_count*(1+2*rounds),'evoprompt':dev_count*(4+4*rounds)}.get(algorithm.name,optimizer_total) if rounds else 0)
-                if cfg['algorithm_adapter_version'] in ('independent-v0.4','independent-v0.5') and rounds:
-                    optimizer_total={'skillopt':dev_count+rounds*(active_train_count+dev_count),'gepa':dev_count+rounds*(2*min(16,active_train_count)+dev_count),'opro':(active_train_count+dev_count)*(1+2*rounds),'evoprompt':dev_count*(4+4*rounds)+rounds*active_train_count,'reasoningbank':dev_count+rounds*(active_train_count+dev_count)}[algorithm.name]
-                storage.event(run_id,'optimizer_plan',{'task_upper_bound':optimizer_total,'adapter':cfg['algorithm_adapter_version'],'selection_split':'train' if algorithm.name=='opro' and cfg['algorithm_adapter_version'] not in ('independent-v0.4','independent-v0.5') else 'dev','test_access':False})
-            storage.set_stage(run_id,'optimizing',optimizer_total,0); count=[0]
-            def on_optimizer_row(row):
-                count[0]+=int(not row.get('error')); storage.set_stage(run_id,'optimizing',optimizer_total,count[0]); storage.event(run_id,'optimizer_prediction',row); storage.event(run_id,'progress',{'phase':'optimizing','completed':count[0],'total':optimizer_total,'sample_id':row.get('sample_id'),'input_tokens':row.get('input_tokens',0),'output_tokens':row.get('output_tokens',0),'requests':row.get('requests',0),'error':row.get('error')}); check_cancel()
-            from .optimization_budget import optimize_with_allowance
-            agent.on_prediction=on_optimizer_row
-            opt=optimize_with_allowance(algorithm,agent,benchmark,optimizer_train,dev,cfg['optimization_rounds'],cfg.get('max_optimizer_calls'))
-            if any(not resolved_prediction(r) for r in agent.trajectory): raise ModelError('Optimizer evaluation contains model failures','optimizer')
-            storage.set_stage(run_id,'optimizing',count[0],count[0])
-            key=fingerprint(opt.after.to_dict())
-            checkpoint={'protocol_key':protocol_key,'snapshot_key':key,'before':opt.before.to_dict(),'after':opt.after.to_dict(),'trajectory':opt.trajectory,'worker_usage':algorithm.worker_usage.to_dict(),'agent_trajectory':list(agent.trajectory)}
-            storage.checkpoint(run_id,'optimizer',checkpoint); storage.event(run_id,'optimizer_checkpoint',{'snapshot_key':key,'snapshot_changed':opt.before.to_dict()!=opt.after.to_dict(),'trajectory':opt.trajectory})
-        final_agent=make_agent(opt.after); final_agent.parallel_workers=int(cfg['parallel_workers'])
-        unchanged=all(getattr(opt.before,k)==getattr(opt.after,k) for k in ('system_prompt','skill','resources'))
+            if joint_evolution:
+                after = incumbent_snapshot
+                worker_usage = skill_state['worker_usage']
+                optimizer_trajectory = [*skill_state['trace'], {
+                    'event': 'final_selection', 'accepted': any(candidate['accepted'] for candidate in round_candidates),
+                    'selection_score': current_validation['algorithm_score'] if current_validation else None,
+                    'tie_policy': 'retain earlier incumbent',
+                }]
+                if allowance is not None:
+                    optimizer_trajectory.append({
+                        'event': 'optimization_allowance', 'limit': allowance,
+                        'used': skill_state['target_tasks'] + skill_state['worker_proposals'],
+                        'target_tasks': skill_state['target_tasks'], 'worker_proposals': skill_state['worker_proposals'],
+                        'reached': allowance_reached, 'unit': 'logical_model_calls', 'retries_in_ledger': True,
+                    })
+                agent_trajectory = [
+                    row for phase in skill_state['phases'] for row in storage.predictions_for(run_id, phase)
+                ]
+        snapshot_key = fingerprint(after.to_dict())
+        if algorithm is not None and not joint_evolution:
+            worker = BudgetGuard(make_worker(cfg), budget, cfg, storage, run_id, 'worker')
+            checkpoint_options = dict(agent_options)
+            if external_class:
+                checkpoint_options['execution_agent'] = make_agent(AgentSnapshot(**snapshot.to_dict()))
+            agent=CheckpointAgent(model,AgentSnapshot(**snapshot.to_dict()),storage,run_id,cfg['recovery_passes'],**checkpoint_options); agent.parallel_workers=int(cfg['parallel_workers']); algorithm.worker_model=CheckpointWorker(worker,storage,run_id); algorithm.worker_usage=Usage()
+            if checkpoint:
+                opt=OptimizationResult(algorithm.name,AgentSnapshot(**checkpoint['before']),AgentSnapshot(**checkpoint['after']),checkpoint['trajectory']); agent.snapshot=opt.after
+                storage.event(run_id,'optimizer_restored',{'snapshot_key':checkpoint['snapshot_key']})
+            else:
+                active_train_count=len(optimizer_train)
+                evaluations={'skillopt':active_train_count+dev_count,'gepa':active_train_count+2*dev_count,'opro':active_train_count+dev_count,'evoprompt':3*dev_count}
+                optimizer_total=cfg['optimization_rounds']*evaluations.get(algorithm.name,active_train_count+dev_count)
+                if cfg['algorithm_adapter_version'] in ('independent-v0.3','independent-v0.4','independent-v0.5'):
+                    rounds=cfg['optimization_rounds']
+                    optimizer_total=({'skillopt':dev_count+rounds*(active_train_count+dev_count),'gepa':dev_count+rounds*(2*min(4,active_train_count)+dev_count),'opro':active_train_count*(1+2*rounds),'evoprompt':dev_count*(4+4*rounds)}.get(algorithm.name,optimizer_total) if rounds else 0)
+                    if cfg['algorithm_adapter_version'] in ('independent-v0.4','independent-v0.5') and rounds:
+                        optimizer_total={'skillopt':dev_count+rounds*(active_train_count+dev_count),'gepa':dev_count+rounds*(2*min(16,active_train_count)+dev_count),'opro':(active_train_count+dev_count)*(1+2*rounds),'evoprompt':dev_count*(4+4*rounds)+rounds*active_train_count,'reasoningbank':dev_count+rounds*(active_train_count+dev_count)}[algorithm.name]
+                    storage.event(run_id,'optimizer_plan',{'task_upper_bound':optimizer_total,'adapter':cfg['algorithm_adapter_version'],'selection_split':'train' if algorithm.name=='opro' and cfg['algorithm_adapter_version'] not in ('independent-v0.4','independent-v0.5') else 'dev','test_access':False})
+                storage.set_stage(run_id,'optimizing',optimizer_total,0); count=[0]
+                def on_optimizer_row(row):
+                    count[0]+=int(not row.get('error')); storage.set_stage(run_id,'optimizing',optimizer_total,count[0]); storage.event(run_id,'optimizer_prediction',row); storage.event(run_id,'progress',{'phase':'optimizing','completed':count[0],'total':optimizer_total,'sample_id':row.get('sample_id'),'input_tokens':row.get('input_tokens',0),'output_tokens':row.get('output_tokens',0),'requests':row.get('requests',0),'error':row.get('error')}); check_cancel()
+                from .optimization_budget import optimize_with_allowance
+                agent.on_prediction=on_optimizer_row
+                opt=optimize_with_allowance(algorithm,agent,benchmark,optimizer_train,dev,cfg['optimization_rounds'],cfg.get('max_optimizer_calls'))
+                if any(not resolved_prediction(r) for r in agent.trajectory): raise ModelError('Optimizer evaluation contains model failures','optimizer')
+                storage.set_stage(run_id,'optimizing',count[0],count[0])
+                key=fingerprint(opt.after.to_dict())
+                checkpoint={'protocol_key':protocol_key,'snapshot_key':key,'before':opt.before.to_dict(),'after':opt.after.to_dict(),'trajectory':opt.trajectory,'worker_usage':algorithm.worker_usage.to_dict(),'agent_trajectory':list(agent.trajectory)}
+                storage.checkpoint(run_id,'optimizer',checkpoint); storage.event(run_id,'optimizer_checkpoint',{'snapshot_key':key,'snapshot_changed':opt.before.to_dict()!=opt.after.to_dict(),'trajectory':opt.trajectory})
+            before, after = opt.before, opt.after
+            optimizer_trajectory = opt.trajectory
+            agent_trajectory = checkpoint.get('agent_trajectory', [])
+            worker_usage = checkpoint.get('worker_usage', {})
+            worker_model = worker.model
+            snapshot_key = checkpoint['snapshot_key']
+        final_agent=make_agent(after); final_agent.parallel_workers=int(cfg['parallel_workers'])
+        unchanged=all(getattr(before,k)==getattr(after,k) for k in ('system_prompt','skill','resources'))
         test_uses_memory = fixed_memory or any(
             row.get('harness_config', {}).get('mechanisms', {}).get('memory') == 'memory'
             for row in baseline['rows']
@@ -694,11 +930,11 @@ def _execute(cfg,storage,run_id):
         if reuse_final:
             for row in baseline['rows']:
                 stored=dict(row,cached_from_phase='baseline',requests=0,input_tokens=0,output_tokens=0,retries=0)
-                storage.save_prediction(run_id,'optimized-'+checkpoint['snapshot_key'],stored)
+                storage.save_prediction(run_id,'optimized-'+snapshot_key,stored)
             storage.event(run_id,'unchanged_snapshot_baseline_reused',{'tasks':len(test),'reason':'Identical Agent and frozen evaluation; no algorithm effect'})
-        optimized=run_phase(final_agent,'optimized-'+checkpoint['snapshot_key'],test); validate_phase(optimized,'optimized'); check_cancel()
+        optimized=run_phase(final_agent,'optimized-'+snapshot_key,test); validate_phase(optimized,'optimized'); check_cancel()
         if cfg.get('executor_version')=='miniagent-resources-v1':
-            expected_hash=fingerprint({k:getattr(opt.after,k) for k in ('system_prompt','skill','resources')})
+            expected_hash=fingerprint({k:getattr(after,k) for k in ('system_prompt','skill','resources')})
             direct_rows = (
                 row for row in optimized['rows'] if not row.get('error')
                 and row.get('harness_config', cfg.get('harness_config') or {}).get('mechanisms', {}).get('loop', 'direct') == 'direct'
@@ -706,9 +942,9 @@ def _execute(cfg,storage,run_id):
             )
             if any(row.get('resource_hash')!=expected_hash for row in direct_rows):
                 raise ValueError('Final evaluation did not use the selected resources')
-            if fingerprint(opt.after.to_dict())!=checkpoint['snapshot_key']:
+            if fingerprint(after.to_dict())!=snapshot_key:
                 raise ValueError('Selected resources mutated during Test')
-        usage=storage.event_usage(run_id); usage['worker']=checkpoint.get('worker_usage',{})
+        usage=storage.event_usage(run_id); usage['worker']=worker_usage
         usage['cached_baseline']={k:sum(r.get('cached_source_usage',{}).get(k,0) for r in baseline['rows']) for k in ('input_tokens','output_tokens','requests')}
         phases={}
         with storage.lock:
@@ -724,6 +960,8 @@ def _execute(cfg,storage,run_id):
             bucket=phases.setdefault(name,dict(input_tokens=0,output_tokens=0,requests=0,request_latency_seconds=0.0))
             for field in ('input_tokens','output_tokens','requests'):bucket[field]+=call.get(field,0)
             bucket['request_latency_seconds']+=call.get('latency_ms',0)/1000
+        if algorithm is None:
+            phases.setdefault('optimization', dict(input_tokens=0, output_tokens=0, requests=0, request_latency_seconds=0.0))
         usage['by_phase']=phases
         usage['logical_comparison_tokens']=sum(usage.get(k,0)+usage['cached_baseline'].get(k,0) for k in ('input_tokens','output_tokens'))
         usage['budget']={k:budget[k] for k in ('requests','tokens','cost_usd')}; usage['budget'].update({k:cfg.get(k) for k in ('max_api_requests','max_total_tokens','max_cost_usd')})
@@ -737,8 +975,29 @@ def _execute(cfg,storage,run_id):
         elapsed=storage.get(run_id,compact=True).get('runtime_seconds') or 0
         eligible=cfg['experiment_class'] in ('pilot','full') and source=='public' and not model.local and (mode!='full' or full_complete) and not composer_failed_tasks
         budget_ok=(cfg.get('max_api_requests') is None or budget['requests']<=cfg['max_api_requests']) and (cfg.get('max_total_tokens') is None or budget['tokens']<=cfg['max_total_tokens']) and (cfg.get('max_cost_usd') is None or budget['cost_usd']<=cfg['max_cost_usd'])
-        result=dict(run_id=run_id,algorithm=algorithm.name,benchmark=benchmark.name,mode=mode,experiment_class=cfg['experiment_class'],protocol_key=protocol_key,evaluation_protocol=protocol,model=model.model,target_model=model.model,worker_model=worker.model,provider=model.provider,seed=cfg['seed'],splits=splits,baseline_score=baseline['score'],optimized_score=optimized['score'],delta=optimized['score']-baseline['score'],metric=benchmark.metric,metric_schema=benchmark.metric_manifest(),algorithm_manifest=algorithm.manifest(),delta_percentage_points=100*(optimized['score']-baseline['score']),relative_improvement=(optimized['score']-baseline['score'])/baseline['score'] if baseline['score'] else None,baseline=baseline,optimized=optimized,snapshot_before=opt.before.to_dict(),snapshot_after=opt.after.to_dict(),optimizer_trajectory=opt.trajectory,agent_trajectory=checkpoint.get('agent_trajectory',[]),usage=usage,runtime_seconds=elapsed,completed_tasks=len(test),total_tasks=len(test),data_manifest=manifest,ranking_eligible=eligible and budget_ok,budget_compliant=budget_ok,status=status)
+        result=dict(run_id=run_id,algorithm=cfg['algorithm'],benchmark=benchmark.name,mode=mode,experiment_class=cfg['experiment_class'],protocol_key=protocol_key,evaluation_protocol=protocol,model=model.model,target_model=model.model,worker_model=worker_model,provider=model.provider,seed=cfg['seed'],splits=splits,baseline_score=baseline['score'],optimized_score=optimized['score'],delta=optimized['score']-baseline['score'],metric=benchmark.metric,metric_schema=benchmark.metric_manifest(),algorithm_manifest=algorithm.manifest() if algorithm is not None else None,delta_percentage_points=100*(optimized['score']-baseline['score']),relative_improvement=(optimized['score']-baseline['score'])/baseline['score'] if baseline['score'] else None,baseline=baseline,optimized=optimized,snapshot_before=before.to_dict(),snapshot_after=after.to_dict(),optimizer_trajectory=optimizer_trajectory,agent_trajectory=agent_trajectory,usage=usage,runtime_seconds=elapsed,completed_tasks=len(test),total_tasks=len(test),data_manifest=manifest,ranking_eligible=eligible and budget_ok,budget_compliant=budget_ok,status=status)
         result['comparison']=compare_results(baseline,optimized)
+        if algorithm is None and mechanism_evolution_result is not None:
+            improved_tasks = []
+            baseline_by_id = {row['sample_id']: row for row in baseline['rows']}
+            for row in optimized['rows']:
+                original = baseline_by_id[row['sample_id']]
+                if original.get('error') or row.get('error'):
+                    continue
+                if not any(value > original['metrics'][name] for name, value in row['metrics'].items()):
+                    continue
+                initial = original['harness_config']['mechanisms']
+                selected = row['harness_config']['mechanisms']
+                changes = {
+                    name: {'before': initial[name], 'after': value}
+                    for name, value in selected.items() if initial[name] != value
+                }
+                if changes:
+                    improved_tasks.append({
+                        'sample_id': row['sample_id'], 'mechanism_changes': changes,
+                        'metrics_before': original['metrics'], 'metrics_after': row['metrics'],
+                    })
+            result['comparison']['improved_tasks_with_mechanism_changes'] = improved_tasks
         if external_class:
             result['out_harness'] = cfg['out_harness']
         if composer_model:
@@ -746,11 +1005,11 @@ def _execute(cfg,storage,run_id):
             result['completed_tasks'] -= composer_failed_tasks
         if mechanism_evolution_result is not None:
             result['mechanism_evolution'] = mechanism_evolution_result
-        result['snapshot_changed']=any(getattr(opt.before,k)!=getattr(opt.after,k) for k in ('system_prompt','skill','resources'))
+        result['snapshot_changed']=any(getattr(before,k)!=getattr(after,k) for k in ('system_prompt','skill','resources'))
         result['comparison']['test_sampling']='baseline reused for unchanged snapshot' if reuse_final else 'independent final Test calls'
         result['comparison']['snapshot_changed']=result['snapshot_changed']
         from .diagnostics import optimization_diagnostics
-        result['optimization_diagnostics']=optimization_diagnostics(result)
+        result['optimization_diagnostics']=optimization_diagnostics(result) if algorithm is not None else None
         storage.finish(run_id,status,result); directory=Path(cfg.get('result_dir',storage.path.parent)); directory.mkdir(exist_ok=True); (directory/f'{run_id}.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8'); return result
     except ExperimentStopped as e:
         storage.finish(run_id,'cancelled',error=str(e)); return {'run_id':run_id,'status':'cancelled','error':str(e)}

@@ -78,21 +78,58 @@ class SearchAlgorithm(RSIAlgorithm):
 
 class SkillOpt(SearchAlgorithm):
     name='skillopt';description='Success/failure reflection, bounded skill edits, slow guidance and strict Dev selection'
-    def optimize(self,agent,benchmark,train,dev,rounds=1):
-        before,best,trace=self.begin(agent,benchmark,train,dev,rounds);guidance='';rejected=[]
+    def propose_skill(self, snapshot, evaluation, round_index, guidance, rejected):
+        feedback = evidence(evaluation)
+        context = {
+            'current': instruction(snapshot), 'train_feedback': feedback,
+            'slow_guidance': guidance, 'rejected_patches': rejected[-4:],
+        }
+        reflection = self.ask(
+            'Reflect on successful and failed training trajectories. Identify reusable causes of errors and successful behaviors to preserve.',
+            context, 'Check entities and arithmetic; preserve concise final answers.',
+        )
+        proposal = self.ask(
+            'Return the complete revised skill text. Apply a small generalizable patch based on reflection, preserving useful existing behaviors.',
+            {**context, 'reflection': reflection},
+            (snapshot.skill+'\nCheck the requested relation and verify calculations before giving the final answer.').strip(),
+        )
+        snapshot = self.candidate(Member(snapshot, {}), proposal, 'skill')
+        return snapshot, {
+            'round': round_index + 1, 'event': 'fast_skill_patch', 'reflection': reflection,
+            'candidate_skill': proposal, 'train_evidence_ids': [row['sample_id'] for row in feedback],
+        }
+
+    def update_skill_guidance(self, incumbent, proposal, guidance, rejected):
+        if not proposal['accepted']:
+            rejected.append({
+                'skill': proposal['candidate_skill'], 'score': proposal['dev_score'],
+                'reason': 'no strict Dev improvement',
+            })
+        guidance = self.ask(
+            'Return concise guidance for the next skill-edit epoch. Consolidate successful behaviors and rejected edits; avoid repeating unsuccessful patches.',
+            {'reflection': proposal['reflection'], 'accepted': proposal['accepted'],
+             'previous_guidance': guidance, 'current': instruction(incumbent),
+             'rejected_patches': rejected[-4:]},
+            'Use small changes justified by training failures; preserve verified behavior.',
+        )
+        return guidance
+
+    def optimize(self, agent, benchmark, train, dev, rounds=1):
+        before, best, trace = self.begin(agent, benchmark, train, dev, rounds)
+        guidance = ''
+        rejected = []
         for r in range(rounds):
-            observed=self.evaluate(agent,benchmark,train,best.snapshot)
-            context={'current':instruction(best.snapshot),'train_feedback':evidence(observed.evaluation),'slow_guidance':guidance,'rejected_patches':rejected[-4:]}
-            reflection=self.ask('Reflect on successful and failed training trajectories. Identify reusable causes of errors and successful behaviors to preserve.',context,'Check entities and arithmetic; preserve concise final answers.')
-            proposal=self.ask('Return the complete revised skill text. Apply a small generalizable patch based on reflection, preserving useful existing behaviors.',{**context,'reflection':reflection},(best.snapshot.skill+'\nCheck the requested relation and verify calculations before giving the final answer.').strip())
-            snapshot=self.candidate(best,proposal,'skill');candidate=self.evaluate(agent,benchmark,dev,snapshot) if snapshot else best
-            accepted=candidate.score>best.score
-            trace.append({'round':r+1,'event':'fast_skill_patch','reflection':reflection,'candidate_skill':proposal,'dev_score':candidate.score,'incumbent_score':best.score,'accepted':accepted,'train_evidence_ids':[x['sample_id'] for x in evidence(observed.evaluation)]})
-            if accepted:best=candidate
-            else:rejected.append({'skill':proposal,'score':candidate.score,'reason':'no strict Dev improvement'})
-            guidance=self.ask('Return concise guidance for the next skill-edit epoch. Consolidate successful behaviors and rejected edits; avoid repeating unsuccessful patches.',{'reflection':reflection,'accepted':accepted,'previous_guidance':guidance,'current':instruction(best.snapshot),'rejected_patches':rejected[-4:]},'Use small changes justified by training failures; preserve verified behavior.')
-            trace.append({'round':r+1,'event':'slow_guidance','guidance':guidance})
-        return self.finish(agent,before,best,trace)
+            observed = self.evaluate(agent, benchmark, train, best.snapshot)
+            snapshot, proposal = self.propose_skill(best.snapshot, observed.evaluation, r, guidance, rejected)
+            candidate = self.evaluate(agent, benchmark, dev, snapshot) if snapshot else best
+            accepted = candidate.score > best.score
+            proposal.update(dev_score=candidate.score, incumbent_score=best.score, accepted=accepted)
+            trace.append(proposal)
+            if accepted:
+                best = candidate
+            guidance = self.update_skill_guidance(best.snapshot, proposal, guidance, rejected)
+            trace.append({'round': r+1, 'event': 'slow_guidance', 'guidance': guidance})
+        return self.finish(agent, before, best, trace)
 
 
 class GEPA(SearchAlgorithm):

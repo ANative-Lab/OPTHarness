@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 
 
+DEFAULT_MAX_RUNTIME = 1200.0
+
+
 REQUIRED_DIMENSIONS = frozenset({
     "loop", "planning", "compaction", "multi_agent", "memory",
 })
@@ -10,9 +13,9 @@ REQUIRED_DIMENSIONS = frozenset({
 class HarnessConfig:
     mechanisms: dict[str, str]
     max_step: int = 100
-    max_tool_calls: int = 10
+    max_tool_calls: int = 100
     max_context_token: int = 20000
-    max_runtime: float = 600.0
+    max_runtime: float = DEFAULT_MAX_RUNTIME
 
     def __post_init__(self) -> None:
         dimensions = set(self.mechanisms)

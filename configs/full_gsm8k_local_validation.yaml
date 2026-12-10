@@ -3,7 +3,7 @@ benchmark: gsm8k
 mode: full
 data_source: public
 data_dir: data
-model: local-heuristic
+target_model: local-heuristic
 worker_model: local-heuristic
 seed: 42
 train_samples: 8

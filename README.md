@@ -1,6 +1,6 @@
-# OPTRSI
+# OPTHarness
 
-OPTRSI 是一个用于运行和比较 RSI（Recursive Self-Improvement）算法的实验平台。后端使用 Python、FastAPI 和 SQLite 管理实验、模型调用与结果；网页提供算法排行榜、实验监控、比较配置及实验分析。项目包含 GEPA、SkillOpt、ReasoningBank、OPRO、EvoPrompt 等算法，以及 GSM8K、SearchQA、HotpotQA、TriviaQA、MuSiQue 和 MATH 基准。
+面对具体任务，OPTHarness 能够自适应地组装各项机制，构建出最契合当前任务的 Harness。在运行过程中，它还会依据运行轨迹与结果，自动选择最优的 RSI 算法，以更新机制描述与相关组件（如 Skill、Memory 等），从而更好地应对后续任务。后端使用 Python、FastAPI 和 SQLite 管理实验、模型调用与结果；网页提供算法排行榜、实验监控、比较配置及实验分析。项目包含 GEPA、SkillOpt、ReasoningBank、OPRO、EvoPrompt 等算法，以及 GSM8K、SearchQA、HotpotQA、TriviaQA、MuSiQue 和 MATH 基准。
 
 可以先安装依赖并启动网页，再配置在线模型和实验数据。查看网页、检查健康接口和运行下面的离线示例不需要 API Key；运行在线实验需要对应的模型权限，标准 Pilot / Full 实验还需要完整的基准数据及 manifest。
 
@@ -75,7 +75,18 @@ OPTRSI_WORKER_MODEL=glm-5.3-flash
 
 不要提交真实的 `.env` 或将密钥写进配置文件、实验配置或代码。`.env.example` 中不含凭据。修改环境变量后需重启服务。模型服务不可达、密钥无效或账户额度不足时，网页仍可打开，但在线实验/分析请求会失败。
 
-项目会自动读取根目录的 `.env`，已有进程环境变量优先。`OPTRSI_TARGET_MODEL`、`OPTRSI_WORKER_MODEL`、`OPTRSI_QUERY_MODEL` 指定默认模型；`OPTRSI_EXPERIMENT_WORKERS`、`OPTRSI_CUSTOM_WORKERS` 控制后台实验并发。请求超时和输出长度还受实验配置中的 `timeout`、`max_tokens`、`worker_max_tokens` 等字段控制，不应只依赖 `.env` 中的同名设置。详见 [.env.example](.env.example) 和 [API 说明](docs/API.md)。
+项目会自动读取根目录的 `.env`，已有进程环境变量优先。
+
+| 模型环境变量 | 用途 |
+| --- | --- |
+| `OPTRSI_TARGET_MODEL` | 执行基准任务，生成供评分的回答。 |
+| `OPTRSI_WORKER_MODEL` | 供优化算法调用，例如根据实验反馈改进任务指令。 |
+| `OPTRSI_QUERY_MODEL` | 供网页的智能分析功能调用，回答有关实验结果的问题。 |
+| `OPTRSI_PLAN_MODEL` | 供内置 Harness 规划任务的执行步骤。 |
+| `OPTRSI_COMPACT_MODEL` | 供内置 Harness 压缩上下文。 |
+| `OPTRSI_COMPOSER_MODEL` | 供内置 Harness 组合执行机制。 |
+
+`OPTRSI_EXPERIMENT_WORKERS`、`OPTRSI_CUSTOM_WORKERS` 控制后台实验并发。请求超时和输出长度还受实验配置中的 `timeout`、`max_tokens`、`worker_max_tokens` 等字段控制，不应只依赖 `.env` 中的同名设置。详见 [.env.example](.env.example) 和 [API 说明](docs/API.md)。
 
 ## 启动
 
@@ -123,7 +134,7 @@ npm run dev
 
 ## 数据与实验
 
-使用 Claude Code Harness 对比现有实验：见 [外部 Harness 接入与运行](docs/EXTERNAL_HARNESS.md)。入口复用现有实验配置、Benchmark、算法及 `.env` 模型调用。
+Claude Code 和 Pi 均可作为外部 Harness 参与对比实验。两者复用项目现有的实验配置、基准、算法和模型调用配置。安装与运行方式见[外部 Harness 接入与运行](docs/EXTERNAL_HARNESS.md)。
 
 **Git 克隆不包含实验数据。** 当前 `.gitignore` 排除了 `data/`，仓库中没有已跟踪的数据文件；不能把“源码已下载”视为“标准实验已经可以运行”。内置的小型 fixture 在 Python 源码中，可用于上面的离线检查。
 
@@ -150,7 +161,7 @@ MuSiQue 使用公开 Dev 留出集，MATH 使用公开 Test，均不代表隐藏
 
 ## 目录
 
-- `src/optrsi/`：算法、Benchmark、模型客户端、实验执行、存储和 HTTP API。
+- `src/optrsi/`：算法、Benchmark、模型客户端、内置 Harness 的组装与执行、外部 Harness 接入（Claude Code 和 Pi, 用作比较）、实验执行、存储和 HTTP API。
 - `web/`：网页 HTML、CSS、JavaScript 及可选 Vite 开发入口。
 - `configs/`：实验配置模板。
 - `data/`：本地下载或准备的基准数据，不随 Git 克隆提供。

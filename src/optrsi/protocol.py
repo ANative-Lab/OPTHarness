@@ -53,6 +53,8 @@ def comparison_protocol(config, manifest, splits):
     if config.get('mechanism_model'):
         keys+=('mechanism_model',)
         keys+=('mechanism_evolution_version', 'mechanism_batch_size', 'mechanism_token_growth_limit')
+        if 'mechanism_rounds' in config:
+            keys+=('mechanism_rounds',)
     if config.get('harness_config') is not None:
         keys+=('harness_config',)
     if config.get('out_harness'):

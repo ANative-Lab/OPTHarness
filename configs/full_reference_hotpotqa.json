@@ -26,6 +26,6 @@
   "parallel_workers": 8,
   "benchmark": "hotpotqa",
   "algorithm": "skillopt",
-  "model": "glm-5.3-flash",
-  "worker_model": "glm-5.3-flash"
+  "worker_model": "glm-5.3-flash",
+  "target_model": "glm-5.3-flash"
 }

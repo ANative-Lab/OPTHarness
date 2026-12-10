@@ -20,8 +20,20 @@ finish("final answer") ends the task. Put only the answer to be scored in finish
 Encode arguments as valid JSON and escape them inside the action string.
 Observations and format correction messages arrive as user messages.
 """
-REACT_INSTRUCTIONS = LEGACY_REACT_INSTRUCTIONS + """get_skill_info("skill_id") returns skill id, name and description.
-get_skill("skill_id") returns the skill metadata and instructions.
+REACT_INSTRUCTIONS = """Respond with only a JSON object containing exactly thought and action:
+{"thought": "", "action": {"name": "tool_id", "arguments": {"parameter": "value"}}}
+thought must be a string. action must contain exactly name and arguments.
+Use one action per response. name must be a nonempty string.
+For tools, arguments must be a JSON object of keyword arguments.
+For the following built-in actions, arguments must be a string:
+get_tool_info uses a tool ID and returns its ID, name and description.
+get_tool uses a tool ID and returns its complete definition, including parameters.
+get_skill_info uses a skill ID and returns its metadata.
+get_skill uses a skill ID and returns its metadata and instructions.
+finish uses the final answer and ends the task. Put only the answer to be scored in arguments.
+Example final response: {"thought": "Done", "action": {"name": "finish", "arguments": "final answer"}}
+Encode command strings using standard JSON escaping inside arguments.
+Observations and format correction messages arrive as user messages.
 """
 LEGACY_BUILTIN_ACTIONS = frozenset({"finish", "get_tool", "get_tool_info"})
 BUILTIN_ACTIONS = LEGACY_BUILTIN_ACTIONS | {"get_skill_info", "get_skill"}
@@ -36,17 +48,28 @@ def parse_action(
         raise ValueError(f"Invalid response JSON: {exc}") from exc
     if not isinstance(response, dict) or set(response) != {"thought", "action"}:
         raise ValueError("Response must contain exactly thought and action")
-    if not all(isinstance(value, str) for value in response.values()):
-        raise ValueError("thought and action must both be strings")
-    action = response["action"].strip()
-    name, opening, arguments = action.partition("(")
-    name = name.strip()
-    if not name or not opening or not arguments.endswith(")"):
-        raise ValueError("Action must have the form action_id(JSON_argument)")
-    try:
-        argument = json.loads(arguments[:-1])
-    except ValueError as exc:
-        raise ValueError(f"Invalid action argument JSON: {exc}") from exc
+    if not isinstance(response["thought"], str):
+        raise ValueError("thought must be a string")
+    action = response["action"]
+    if isinstance(action, dict):
+        if set(action) != {"name", "arguments"}:
+            raise ValueError("action must contain exactly name and arguments")
+        name = action["name"]
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("action name must be a nonempty string")
+        name = name.strip()
+        argument = action["arguments"]
+    elif isinstance(action, str):
+        name, opening, arguments = action.strip().partition("(")
+        name = name.strip()
+        if not name or not opening or not arguments.endswith(")"):
+            raise ValueError("Action must have the form action_id(JSON_argument)")
+        try:
+            argument = json.loads(arguments[:-1])
+        except ValueError as exc:
+            raise ValueError(f"Invalid action argument JSON: {exc}") from exc
+    else:
+        raise ValueError("action must be an object with name and arguments or a legacy string")
     if name in builtin_actions:
         if not isinstance(argument, str):
             raise ValueError(f"{name} requires a JSON string argument")

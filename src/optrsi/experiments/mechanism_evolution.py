@@ -8,7 +8,13 @@ from optrsi.harness.mechanism_registry import MechanismRegistry, MechanismSpec
 
 
 BATCH_SIZE = 4
-TOKEN_GROWTH_LIMIT = 0.30
+TOKEN_GROWTH_LIMIT = 0.80
+PROPOSAL_FORMAT_RETRIES = 2
+
+
+class MechanismProposalFormatError(ValueError):
+    """The model returned an invalid mechanism proposal."""
+
 
 UPDATE_PROMPT = """## Task Description
 
@@ -28,26 +34,6 @@ Write guidance the Composer can use to choose mechanisms for a new task before e
 3. Assess task performance using the actions observed in the Session trace, the final answer, benchmark results, and any execution errors.
 4. Compare similar tasks in the batch to see where earlier guidance fits the observed results and where it needs revision.
 5. Start with the latest proposal for this mechanism, or its registered suit if none exists. State when the mechanism is suitable and unsuitable. Give the rationale and cite supporting sample IDs.
-
-## Examples
-
-### Identify a song from its lyrics
-
-- **Same-task comparison.** Switch the loop from Direct to ReAct for the same SearchQA clue.
-  All other settings match.
-- **Trace and scores.** Direct answered “Greased Lightnin’.” ReAct identified “I Get Around” and
-  submitted it with the band name in its first action. F1 rose from 0.00 to 0.67. Exact Match was 0 in both runs.
-- **Suit judgment.** Treat ReAct as a candidate for lyrics-based identification. Look for the same
-  pattern on similar clues before adding it to the suit.
-
-### Name the lord associated with the Parthenon marbles
-
-- **Same-task comparison.** Switch the loop from ReAct to Direct for the same SearchQA clue.
-  All other settings match.
-- **Trace and scores.** ReAct identified Lord Elgin and submitted his full name, title, and extra
-  context. Direct returned only “Lord Elgin.” F1 rose from 0.31 to 1.00, and Exact Match rose from 0 to 1.
-- **Suit judgment.** Consider Direct for clues that ask for a single name in a short answer.
-  Use similar tasks to check whether it consistently returns the requested answer span.
 
 ## Rules
 
@@ -98,12 +84,12 @@ def propose_suit_updates(model, registry: MechanismRegistry, previous_opinions, 
     try:
         output = json.loads(response)
     except (TypeError, ValueError) as exc:
-        raise ValueError(f"Mechanism model returned invalid JSON: {exc}") from exc
+        raise MechanismProposalFormatError(f"Mechanism model returned invalid JSON: {exc}") from exc
     if not isinstance(output, dict) or set(output) != {"updates", "summary"}:
-        raise ValueError("Mechanism update must contain exactly updates and summary")
+        raise MechanismProposalFormatError("Mechanism update must contain exactly updates and summary")
     updates = output["updates"]
     if not isinstance(updates, list) or not isinstance(output["summary"], str):
-        raise ValueError("Mechanism updates must be a list and summary must be a string")
+        raise MechanismProposalFormatError("Mechanism updates must be a list and summary must be a string")
     known = {
         (mechanism.dimension, mechanism.id): mechanism
         for dimension in REQUIRED_DIMENSIONS
@@ -116,21 +102,23 @@ def propose_suit_updates(model, registry: MechanismRegistry, previous_opinions, 
         if not isinstance(update, dict) or set(update) != {
             "dimension", "id", "suit", "rationale", "evidence_sample_ids",
         }:
-            raise ValueError("Each update must specify dimension, id, suit, rationale and evidence_sample_ids")
+            raise MechanismProposalFormatError("Each update must specify dimension, id, suit, rationale and evidence_sample_ids")
+        if not isinstance(update["dimension"], str) or not isinstance(update["id"], str):
+            raise MechanismProposalFormatError("Mechanism dimension and id must be strings")
         key = (update["dimension"], update["id"])
         if key not in known:
-            raise ValueError(f"Unknown mechanism in update: {key}")
+            raise MechanismProposalFormatError(f"Unknown mechanism in update: {key}")
         if key in seen:
-            raise ValueError(f"Duplicate mechanism update: {key}")
+            raise MechanismProposalFormatError(f"Duplicate mechanism update: {key}")
         seen.add(key)
         if not isinstance(update["suit"], str) or not update["suit"].strip():
-            raise ValueError(f"Suit update for {key} must be non-empty")
+            raise MechanismProposalFormatError(f"Suit update for {key} must be non-empty")
         if not isinstance(update["rationale"], str) or not update["rationale"].strip():
-            raise ValueError(f"Rationale for {key} must be non-empty")
+            raise MechanismProposalFormatError(f"Rationale for {key} must be non-empty")
         evidence = update["evidence_sample_ids"]
         if (not isinstance(evidence, list) or not evidence
                 or any(not isinstance(sample_id, str) or sample_id not in sample_ids for sample_id in evidence)):
-            raise ValueError(f"Evidence for {key} must cite sample IDs from the current batch")
+            raise MechanismProposalFormatError(f"Evidence for {key} must cite sample IDs from the current batch")
         normalized.append({
             "dimension": key[0], "id": key[1], "suit": update["suit"].strip(),
             "rationale": update["rationale"].strip(), "evidence_sample_ids": evidence,
@@ -156,5 +144,5 @@ def accept_candidate(incumbent, candidate):
         return False, "primary metric did not improve"
     token_limit = incumbent["average_tokens"] * (1 + TOKEN_GROWTH_LIMIT)
     if candidate["average_tokens"] > token_limit:
-        return False, "average token use increased by more than 30%"
+        return False, f"average token use increased by more than {TOKEN_GROWTH_LIMIT:.0%}"
     return True, "primary metric improved within the token growth limit"

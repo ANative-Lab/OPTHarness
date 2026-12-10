@@ -17,7 +17,8 @@ PHASE_ERRORS = frozenset({"auth", "request", "capability", "budget", "task_exhau
 
 class AgentRuntime:
     def __init__(self, model, snapshot=None, *, config=None, store=None, mechanism_registry=None,
-                 config_for_sample=None, run_id=None, memory_scope=None):
+                 config_for_sample=None, run_id=None, memory_scope=None, auxiliary_timeout=None,
+                 auxiliary_max_tokens=None):
         self.model=model; self.snapshot=snapshot or AgentSnapshot("Answer the question concisely and accurately.","",0)
         self.trajectory=[]; self.usage=Usage(); self.on_prediction=None; self.parallel_workers=1; self.lock=threading.Lock()
         self.config = config
@@ -26,6 +27,8 @@ class AgentRuntime:
         self.config_for_sample = config_for_sample
         self.run_id = run_id
         self.memory_scope = memory_scope
+        self.auxiliary_timeout = auxiliary_timeout
+        self.auxiliary_max_tokens = auxiliary_max_tokens
     def snapshot_copy(self): return clone_snapshot(self.snapshot)
     def answer(self,sample:Sample):
         config = self.config
@@ -53,6 +56,8 @@ class AgentRuntime:
         )
         engine = HarnessEngine(
             self.model, self.snapshot, self.store, self.mechanism_registry,
+            auxiliary_timeout=self.auxiliary_timeout,
+            auxiliary_max_tokens=self.auxiliary_max_tokens,
             memory_scope=json.dumps([
                 self.run_id, self.memory_scope or getattr(self, "phase", "evaluation"),
             ]) if self.run_id else (self.memory_scope or ""),

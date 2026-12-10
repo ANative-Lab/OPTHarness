@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from optrsi.agents.memory import retrieve_memory
+from optrsi.harness.harness_config import DEFAULT_MAX_RUNTIME
 from optrsi.models import ModelError, Usage
 from optrsi.models.task_budget import task_budget
 from optrsi.protocol import fingerprint
@@ -27,7 +28,7 @@ class PiAgent(ExternalHarnessAgent):
     def normalize_options(options):
         if not isinstance(options, dict):
             raise ValueError('out_harness_options must be a mapping')
-        result = {'max_turns': 100, 'max_runtime': 600, **options}
+        result = {'max_turns': 100, 'max_runtime': DEFAULT_MAX_RUNTIME, **options}
         if set(result) - {'max_turns', 'max_runtime'}:
             raise ValueError('Unknown Pi options: ' + str(sorted(set(result) - {'max_turns', 'max_runtime'})))
         if type(result['max_turns']) is not int or result['max_turns'] <= 0:
@@ -59,7 +60,7 @@ class PiAgent(ExternalHarnessAgent):
     def answer(self, sample):
         started = time.perf_counter()
         options = self.settings.get('out_harness_options', {})
-        max_runtime = options.get('max_runtime', 600)
+        max_runtime = options.get('max_runtime', DEFAULT_MAX_RUNTIME)
         budget = task_budget.get()
         if budget is not None:
             budget.start(max_runtime)
