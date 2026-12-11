@@ -23,7 +23,7 @@ from optrsi.models import OpenAICompatibleClient, ModelError, Usage
 from optrsi.storage import Storage, Store
 from optrsi.harness.harness_config import HarnessConfig
 from optrsi.harness.composer import COMPOSER_MAX_RETRIES, ComposerFailure, compose
-from optrsi.harness.mechanism_registry import MechanismRegistry
+from optrsi.harness.mechanism_registry import BUILTIN_MECHANISMS, MechanismRegistry
 from optrsi.evaluation.comparison import compare_results
 from .recovery import CheckpointAgent, CheckpointWorker, resolved_prediction
 from .mechanism_evolution import (
@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 JOINT_EVOLUTION_VERSION = 'skillopt-joint-v1'
 
-DEFAULTS = dict(seed=42, train_samples=8, dev_samples=4, test_samples=8,
+DEFAULTS = dict(seed=42, train_samples=0, dev_samples=0, test_samples=8,
     optimization_rounds=1, repetitions=1, algorithm='skillopt', benchmark='searchqa',
     target_model=os.getenv('OPTRSI_TARGET_MODEL','glm-5.3-flash'),
     worker_model=os.getenv('OPTRSI_WORKER_MODEL','glm-5.3-flash'), mode='pilot',
@@ -57,6 +57,7 @@ def load_config(path=None, overrides=None):
         with open(path,encoding='utf-8') as f: explicit.update(yaml.safe_load(f) or {})
     explicit.update(overrides or {})
     cfg.update(explicit)
+    cfg.pop('mechanism_rounds', None)
     # ``model`` remains accepted for saved and programmatic configurations.
     # New configuration files use the more explicit ``target_model`` name.
     if 'target_model' not in explicit and 'model' in explicit:
@@ -91,14 +92,14 @@ def load_config(path=None, overrides=None):
         if cfg.get(k)=='<configured-via-local-env>': cfg.pop(k)
     if 'worker_model' not in explicit and ('target_model' in explicit or 'model' in explicit): cfg['worker_model']=cfg['target_model']
     if cfg.get('optimizer_train_samples') is not None and (not isinstance(cfg['optimizer_train_samples'],int) or cfg['optimizer_train_samples']<=0): raise ValueError('optimizer_train_samples must be null or a positive integer')
-    if cfg.get('optimizer_train_samples') is not None and cfg['optimizer_train_samples']>cfg['train_samples']:raise ValueError('Optimizer training budget exceeds Train pool')
+    if (cfg['optimization_rounds'] > 0 and cfg.get('optimizer_train_samples') is not None
+            and cfg['train_samples'] > 0 and cfg['optimizer_train_samples'] > cfg['train_samples']):
+        raise ValueError('Optimizer training budget exceeds Train pool')
     if cfg.get('max_optimizer_calls') is not None and (type(cfg['max_optimizer_calls']) is not int or cfg['max_optimizer_calls']<=0):raise ValueError('max_optimizer_calls must be a positive integer')
     if cfg.get('split_policy') not in (None,'upstream-train-holdout-v1'): raise ValueError('Unknown split_policy')
     if cfg.get('unchanged_snapshot_policy') not in ('reuse-baseline','repeat-test'): raise ValueError('Unknown unchanged_snapshot_policy')
     for key in ('train_samples','dev_samples','test_samples','optimization_rounds','retries','recovery_passes'):
         if not isinstance(cfg[key],int) or cfg[key]<0: raise ValueError(f'{key} must be a nonnegative integer')
-    if 'mechanism_rounds' in cfg and (type(cfg['mechanism_rounds']) is not int or cfg['mechanism_rounds'] < 1):
-        raise ValueError('mechanism_rounds must be a positive integer')
     for key in ('timeout','parallel_workers','max_tokens','worker_max_tokens'):
         if not isinstance(cfg[key],(int,float)) or not math.isfinite(cfg[key]) or cfg[key]<=0: raise ValueError(f'{key} must be positive and finite')
     for key in ('max_api_requests','max_total_tokens'):
@@ -175,7 +176,11 @@ class BudgetGuard:
                         limit *= 1 + COMPOSER_MAX_RETRIES
                     if self.cfg.get('out_harness') and self.role == 'target':
                         limit *= self.cfg['out_harness_options']['max_turns']
-                    if state['attempts']>=limit:
+                    # Native Harness execution is bounded by its step and runtime
+                    # limits. Successful turns still count toward HTTP accounting.
+                    if self.role == 'target' and not self.cfg.get('out_harness'):
+                        limit = None
+                    if limit is not None and state['attempts']>=limit:
                         message=f"Task {task['sample_id']} in {task['phase']} exhausted {state['attempts']}/{limit} HTTP attempts across resumes; successful predictions retained"
                         self.storage.event(self.run_id,'task_retry_exhausted',dict(state,limit=limit,message=message))
                         raise ModelError(message,'task_exhausted')
@@ -208,6 +213,40 @@ def _score_rows(benchmark,samples,rows):
         row=dict(by_id[sample.id]); row['expected']=sample.answer
         benchmark.annotate(row,sample); ordered.append(row)
     return benchmark.summarize(ordered)
+
+def _load_splits(cfg, benchmark):
+    mode = cfg['mode']
+    source = cfg.get('data_source', 'fixture')
+    data_dir = cfg.get('data_dir', 'data')
+    if mode == 'full' and source != 'public':
+        raise ValueError('Full requires public data')
+    samples = benchmark.load(mode=mode, data_dir=str(data_dir), data_source=source)
+    if cfg['optimization_rounds'] == 0:
+        return samples, [], [], list(samples), None, False
+
+    train_count, dev_count = cfg['train_samples'], cfg['dev_samples']
+    native_policy = cfg.get('split_policy') == 'upstream-train-holdout-v1'
+    optimizer_path = Path(data_dir) / f'{benchmark.name}_train.jsonl'
+    if native_policy or (source == 'public' and optimizer_path.is_file()):
+        optimizer_samples = benchmark.load_optimizer_public(str(data_dir))
+        if train_count or dev_count:
+            train, dev, _ = benchmark.split(optimizer_samples, train_count, dev_count, 0, cfg['seed'])
+        else:
+            train, dev = list(optimizer_samples), list(optimizer_samples)
+        test = list(samples)
+        if mode != 'full' or cfg.get('optimization_profile') == 'comparison-v3':
+            import random
+            random.Random(cfg['seed']).shuffle(test)
+            test = test[:cfg['test_samples']]
+            if len(test) != cfg['test_samples']:
+                raise ValueError('Requested Test exceeds available held-out evaluation data')
+        if {s.question.strip() for s in train + dev} & {s.question.strip() for s in test}:
+            raise ValueError('Optimizer and test questions overlap')
+        return samples, train, dev, test, optimizer_samples, not (train_count or dev_count)
+    if train_count or dev_count:
+        train, dev, test = benchmark.split(samples, train_count, dev_count, cfg['test_samples'], cfg['seed'])
+        return samples, train, dev, test, None, False
+    return samples, list(samples), list(samples), list(samples), None, True
 
 @contextmanager
 def run_lock(storage,run_id):
@@ -243,30 +282,38 @@ def _execute(cfg,storage,run_id):
         if storage.cancelled(run_id) or Path(cfg.get('stop_file',f'runs/{run_id}.stop')).exists(): raise ExperimentStopped('cancel requested')
     harness_store = None
     try:
+        benchmark=get_benchmark(cfg['benchmark'],cfg['benchmark_scoring_version'])
+        workbuddy = benchmark.name == 'workbuddy_code'
         external_class = None
         if cfg.get('out_harness'):
             from optrsi.out_harness import get_harness
             external_class = get_harness(cfg['out_harness'])
+            if workbuddy and cfg['out_harness'] == 'claude_code':
+                from optrsi.out_harness.claude_code import WorkBuddyClaudeCodeAgent
+                external_class = WorkBuddyClaudeCodeAgent
+            elif workbuddy and cfg['out_harness'] == 'pi':
+                from optrsi.out_harness.pi import WorkBuddyPiAgent
+                external_class = WorkBuddyPiAgent
             external_class.validate_settings(cfg)
         else:
             harness_store = Store(storage=storage)
         fixed_harness = cfg.get('harness_config') if external_class is None else None
         harness_config = None if external_class else HarnessConfig(**fixed_harness) if fixed_harness is not None else HarnessConfig({
-            "loop": "direct", "planning": "none", "compaction": "threshold_summary",
+            "loop": "react" if workbuddy else "direct", "planning": "none", "compaction": "threshold_summary",
             "multi_agent": "none", "memory": "none",
         })
-        benchmark=get_benchmark(cfg['benchmark'],cfg['benchmark_scoring_version'])
+        rollout_only = cfg['optimization_rounds'] == 0
         algorithm = None
-        if cfg['algorithm'] is not None:
+        if not rollout_only and cfg['algorithm'] is not None:
             algorithm = get_algorithm(cfg['algorithm'], cfg['algorithm_adapter_version'])
             algorithm.seed = cfg['optimizer_seed']
         # Validate entire native pools before Baseline reuse or any API request.
         # Pilot sampling must not hide duplicate identities outside its subset.
-        if cfg.get('split_policy') == 'upstream-train-holdout-v1':
+        if not rollout_only and cfg.get('split_policy') == 'upstream-train-holdout-v1':
             from .profiles import native_manifest
             native_manifest(cfg['benchmark'], cfg.get('data_dir', 'data'), verify=True)
         cfg['experiment_class']=standard_class(cfg)
-        if cfg.get('optimization_profile')=='comparison-v3' and cfg['mode']=='full' and cfg['experiment_class']!='full':
+        if not rollout_only and cfg.get('optimization_profile')=='comparison-v3' and cfg['mode']=='full' and cfg['experiment_class']!='full':
             raise ValueError('Full reference requires its fixed counts, seed 42 and public data; use Pilot for custom samples')
         # Freeze pre-ledger usage once; further resumes accumulate all phases and failed attempts.
         if storage.read_checkpoint(run_id,'legacy_usage') is None: storage.checkpoint(run_id,'legacy_usage',storage.event_usage(run_id))
@@ -274,6 +321,8 @@ def _execute(cfg,storage,run_id):
         budget=dict(lock=threading.RLock(),requests=old.get('requests',0),tokens=old.get('tokens',old.get('input_tokens',0)+old.get('output_tokens',0))+old.get('reserved_tokens',0),reserved_tokens=0,reserved_cost=0.,cost_usd=(old.get('cost_usd') or 0)+(old.get('reserved_cost') or 0))
         model=BudgetGuard(make_client(cfg),budget,cfg,storage,run_id,'target')
         identity = storage.read_checkpoint(run_id, 'evaluation_identity')
+        saved_settings = identity['protocol']['settings'] if identity else {}
+        saved_mechanism_version = saved_settings.get('mechanism_evolution_version')
         if external_class:
             cfg.pop('harness_config', None)
             cfg['composer_model'] = None
@@ -299,26 +348,24 @@ def _execute(cfg,storage,run_id):
             joint_evolution = (
                 algorithm is not None and hasattr(algorithm, 'propose_skill')
                 and cfg['optimization_rounds'] > 0
-                and (identity is None or identity['protocol']['settings'].get(
-                    'mechanism_evolution_version',
-                ) == JOINT_EVOLUTION_VERSION)
+                and (identity is None or saved_mechanism_version == JOINT_EVOLUTION_VERSION)
             )
-            if joint_evolution:
-                if cfg.get('mechanism_rounds', cfg['optimization_rounds']) != cfg['optimization_rounds']:
-                    raise ValueError('Joint evolution requires matching mechanism_rounds and optimization_rounds')
-                if not cfg['train_samples'] or not cfg['dev_samples']:
-                    raise ValueError('Joint evolution requires nonempty Train and Dev splits')
-            mechanism_version = 'suit-batch-v2' if 'mechanism_rounds' in cfg else 'suit-batch-v1'
+            mechanism_version = saved_mechanism_version or 'suit-batch-v2'
             cfg.update(
                 mechanism_evolution_version=JOINT_EVOLUTION_VERSION if joint_evolution else mechanism_version,
                 mechanism_batch_size=MECHANISM_BATCH_SIZE,
                 mechanism_token_growth_limit=TOKEN_GROWTH_LIMIT,
             )
         agent_options = dict(config=harness_config, store=harness_store, auxiliary_timeout=cfg['timeout'])
+        if workbuddy and external_class is None:
+            from optrsi.benchmarks.workbuddy.composed import WorkBuddyComposedAgent
+            agent_options['auxiliary_max_tokens'] = cfg['max_tokens']
+
         def make_agent(snapshot):
             if external_class:
                 return external_class(model, snapshot, settings=cfg)
-            return AgentRuntime(model, snapshot, run_id=run_id, **agent_options)
+            runtime = WorkBuddyComposedAgent if workbuddy else AgentRuntime
+            return runtime(model, snapshot, run_id=run_id, **agent_options)
         if composer_model:
             with storage.lock:
                 obsolete = storage.conn.execute(
@@ -332,7 +379,13 @@ def _execute(cfg,storage,run_id):
                     f"Checkpoint {obsolete[0]!r} contains obsolete compaction='none'. "
                     "Create a separate experiment with a supported compaction mechanism."
                 )
-            registry = MechanismRegistry.with_builtins()
+            if workbuddy:
+                registry = MechanismRegistry()
+                for mechanism in BUILTIN_MECHANISMS:
+                    if (mechanism.dimension, mechanism.id) != ('loop', 'direct'):
+                        registry.register(mechanism)
+            else:
+                registry = MechanismRegistry.with_builtins()
             composer = BudgetGuard(
                 OpenAICompatibleClient(model=composer_model, timeout=cfg['timeout'], retries=cfg['retries']),
                 budget, cfg, storage, run_id, 'composer',
@@ -343,7 +396,7 @@ def _execute(cfg,storage,run_id):
                 version = registry_version(registry)
                 name = f'harness-config-{version}-{sample.id}'
                 fallback = HarnessConfig(mechanisms={
-                    'loop': 'direct',
+                    'loop': 'react' if workbuddy else 'direct',
                     'planning': 'none',
                     'compaction': 'threshold_summary',
                     'multi_agent': 'none',
@@ -371,18 +424,11 @@ def _execute(cfg,storage,run_id):
 
             agent_options.update(config_for_sample=config_for_sample, mechanism_registry=registry)
         mode=cfg['mode']; source=cfg.get('data_source','fixture'); data_dir=Path(cfg.get('data_dir','data'))
-        if mode=='full' and source!='public': raise ValueError('Full requires public data')
-        samples=benchmark.load(mode=mode,data_dir=str(data_dir),data_source=source)
-        train_count,dev_count=int(cfg['train_samples']),int(cfg['dev_samples'])
-        native_policy=cfg.get('split_policy')=='upstream-train-holdout-v1'
-        if native_policy or mode=='full':
-            optimizer_samples=benchmark.load_optimizer_public(str(data_dir)); train,dev,_=benchmark.split(optimizer_samples,train_count,dev_count,0,cfg['seed']); test=samples
-            if mode!='full' or cfg.get('optimization_profile')=='comparison-v3':
-                import random
-                test=list(samples);random.Random(cfg['seed']).shuffle(test);test=test[:cfg['test_samples']]
-                if len(test)!=cfg['test_samples']:raise ValueError('Requested Test exceeds available held-out evaluation data')
-            if {s.question.strip() for s in train+dev}&{s.question.strip() for s in test}: raise ValueError('Optimizer and test questions overlap')
-        else: train,dev,test=benchmark.split(samples,train_count,dev_count,cfg['test_samples'],cfg['seed'])
+        samples, train, dev, test, optimizer_samples, shared_splits = _load_splits(cfg, benchmark)
+        train_count, dev_count = len(train), len(dev)
+        native_policy=not rollout_only and cfg.get('split_policy')=='upstream-train-holdout-v1'
+        if joint_evolution and (not train or not dev):
+            raise ValueError('Joint evolution requires nonempty Train and Dev splits')
         if not test: raise ValueError('Test split must not be empty')
         context_identity=None
         if cfg['harness_version']=='provided-context-v2':
@@ -392,12 +438,19 @@ def _execute(cfg,storage,run_id):
             storage.event(run_id,'context_prepared',{'context_sha256':context_identity,'train':len(train),'dev':len(dev),'test':len(test),'source':'public question/context fields; no supporting-fact labels'})
         benchmark.input_harness=cfg['harness_version']
         cfg.update(test_samples=len(test),total_tasks=len(test))
-        if cfg['experiment_class']=='full':
+        if not rollout_only and cfg['experiment_class']=='full':
             from optrsi.protocol import full_test_count
             if len(test)!=full_test_count(cfg) or (cfg.get('optimization_profile')=='comparison-v3' and standard_class(cfg)!='full'): raise ValueError('Full must match its frozen reference profile, counts and seed')
         splits={'train':[s.id for s in train],'dev':[s.id for s in dev],'test':[s.id for s in test]}
+        for split in (train, dev, test):
+            if len({s.id for s in split}) != len(split):
+                raise ValueError('Duplicate sample IDs within a split')
         all_ids=[s.id for s in train+dev+test]
-        if len(set(all_ids))!=len(all_ids): raise ValueError('Duplicate sample IDs or overlapping Train/Dev/Test splits')
+        if not shared_splits and len(set(all_ids))!=len(all_ids):
+            raise ValueError('Duplicate sample IDs or overlapping Train/Dev/Test splits')
+        if optimizer_samples is not None and shared_splits:
+            if {s.id for s in train + dev} & {s.id for s in test}:
+                raise ValueError('Overlapping optimizer and Test sample IDs')
         manifest={**benchmark.manifest(),'data_mode':source,'sample_total':len(samples),'evaluated_samples':len(test),'evaluation_version':cfg['evaluation_version']}
         if source=='public': manifest['license']='Public dataset license; verify upstream terms'
         if context_identity:manifest['selected_context_sha256']=context_identity
@@ -405,7 +458,9 @@ def _execute(cfg,storage,run_id):
         manifest['scoring_version']=getattr(benchmark,'scoring_version',benchmark.metric+'-v1')
         if cfg['evaluation_version'] in ('optrsi-eval-v4','optrsi-eval-v5'): manifest['metric_schema']=benchmark.metric_manifest()
         manifest['sha256']=hashlib.sha256(json.dumps([(s.id,s.question,s.answer,s.metadata) for s in samples],ensure_ascii=False).encode()).hexdigest()
-        if native_policy or mode=='full':
+        if shared_splits:
+            manifest['shared_splits'] = True
+        if optimizer_samples is not None:
             optimizer_identity=[(s.id,s.question,s.answer) for s in optimizer_samples]
             if cfg['evaluation_version'] in ('optrsi-eval-v3','optrsi-eval-v4','optrsi-eval-v5') and any(s.metadata.get('aliases') for s in optimizer_samples):
                 optimizer_identity=[(s.id,s.question,s.answer,s.metadata.get('aliases',[])) for s in optimizer_samples]
@@ -414,15 +469,15 @@ def _execute(cfg,storage,run_id):
             from .profiles import native_manifest
             provenance=native_manifest(benchmark.name,str(data_dir),verify=True)
             if len(optimizer_samples)!=provenance['optimizer_pool']:raise ValueError('Native optimizer pool count mismatch')
-            if cfg.get('optimization_profile')=='full-native-v1' and train_count+dev_count!=len(optimizer_samples):raise ValueError('Native Full must partition the complete training pool')
+            if not shared_splits and cfg.get('optimization_profile')=='full-native-v1' and train_count+dev_count!=len(optimizer_samples):raise ValueError('Native Full must partition the complete training pool')
             manifest['native_provenance']=provenance
             manifest['split_policy']=cfg['split_policy']
             manifest['evaluation_split']=provenance['evaluation_split']
             manifest['split_counts']={'train_pool':len(train),'dev':len(dev),'test':len(test)}
         optimizer_train=train[:cfg.get('optimizer_train_samples') or len(train)]
-        if cfg.get('optimizer_train_samples') and len(optimizer_train)!=cfg['optimizer_train_samples']:raise ValueError('Optimizer training budget exceeds Train pool')
+        if not rollout_only and cfg.get('optimizer_train_samples') and len(optimizer_train)!=cfg['optimizer_train_samples']:raise ValueError('Optimizer training budget exceeds Train pool')
         if cfg['evaluation_version']=='optrsi-eval-v5':splits['optimizer_train']=[s.id for s in optimizer_train]
-        protocol=comparison_protocol(cfg,manifest,splits); protocol_key=fingerprint(protocol)
+        protocol=comparison_protocol(cfg,manifest,splits,saved_settings=saved_settings); protocol_key=fingerprint(protocol)
         checkpoint=storage.read_checkpoint(run_id,'optimizer')
         if identity and identity['protocol_key']!=protocol_key: raise ValueError('Data or evaluation protocol changed since checkpoint; create a separate experiment')
         if checkpoint and checkpoint['protocol_key']!=protocol_key: raise ValueError('Data or evaluation protocol changed since checkpoint; create a separate experiment')
@@ -431,11 +486,13 @@ def _execute(cfg,storage,run_id):
         storage.set_protocol(run_id,cfg,protocol)
         resources={'benchmark':benchmark.name}
         if cfg.get('executor_version'):resources['executor_version']=cfg['executor_version']
-        snapshot=AgentSnapshot('Answer the question concisely and accurately.','',0,resources)
+        system_prompt = ('Complete the requested changes in the task workspace.' if workbuddy
+                         else 'Answer the question concisely and accurately.')
+        snapshot=AgentSnapshot(system_prompt,'',0,resources)
         fixed_memory = harness_config is not None and harness_config.mechanisms['memory'] == 'memory'
-        reuse_baseline = cfg.get('reuse_baseline', False) and not composer_model and not fixed_memory
+        reuse_baseline = not rollout_only and cfg.get('reuse_baseline', False) and not composer_model and not fixed_memory
         def run_phase(agent,phase,phase_samples):
-            check_cancel(); cached_ok={r['sample_id']:r for r in storage.predictions_for(run_id,phase) if resolved_prediction(r)}
+            check_cancel(); cached_ok={r['sample_id']:r for r in storage.predictions_for(run_id,phase) if rollout_only or resolved_prediction(r, benchmark)}
             phase_registry_version = registry_version(registry) if composer_model else None
             if phase=='baseline' and reuse_baseline:
                 with storage.lock:
@@ -465,19 +522,20 @@ def _execute(cfg,storage,run_id):
                         row.get('input_tokens', 0) + row.get('output_tokens', 0)
                         + row['composer_input_tokens'] + row['composer_output_tokens']
                     )
-                if resolved_prediction(row): cached_ok[row['sample_id']]=row
+                if resolved_prediction(row, benchmark): cached_ok[row['sample_id']]=row
                 count,total=storage.save_prediction(run_id,phase,row)
                 storage.event(run_id,'progress',{'phase':phase,'sample_id':row['sample_id'],'completed':count,'total':total,'input_tokens':row.get('input_tokens',0),'output_tokens':row.get('output_tokens',0),'requests':row.get('requests',0),'errors':row.get('errors',[]),'error':row.get('error')})
                 check_cancel()
             agent.phase=phase
             agent.on_prediction=on_row
-            for attempt in range(cfg['recovery_passes']+1):
+            recovery_passes = 0 if rollout_only else cfg['recovery_passes']
+            for attempt in range(recovery_passes+1):
                 remaining=[s for s in phase_samples if s.id not in cached_ok]
                 if not remaining: break
                 evaluated=agent.evaluate(benchmark,remaining)
-                failures=[r for r in evaluated['rows'] if not resolved_prediction(r)]
+                failures=[r for r in evaluated['rows'] if not resolved_prediction(r, benchmark)]
                 if any(r.get('error_category') in ('auth','budget','request') for r in failures): break
-                if failures and attempt<cfg['recovery_passes']:
+                if failures and attempt<recovery_passes:
                     storage.event(run_id,'phase_recovery',{'phase':phase,'failed_ids':[r['sample_id'] for r in failures],'pass':attempt+1})
                     time.sleep(min(2**attempt,4))
             rows={r['sample_id']:r for r in storage.predictions_for(run_id,phase)}
@@ -493,24 +551,29 @@ def _execute(cfg,storage,run_id):
                     except BlockingIOError:check_cancel();time.sleep(.25)
                 try:baseline=run_phase(baseline_agent,'baseline',test)
                 finally:fcntl.flock(handle,fcntl.LOCK_UN)
-        else:baseline=run_phase(baseline_agent,'baseline',test)
+        else:baseline=run_phase(baseline_agent,'rollout' if rollout_only else 'baseline',test)
         def validate_phase(rows,name):
             actual=[r['sample_id'] for r in rows['rows']]
             if len(actual)!=len(test) or set(actual)!={s.id for s in test} or len(set(actual))!=len(actual):
                 raise ValueError(f'{name}: incomplete or mismatched Test predictions; cannot publish a complete result')
-            failures=sum(not resolved_prediction(r) for r in rows['rows'])
-            if failures: raise ModelError(f'Target model failed on {failures}/{len(test)} {name} tasks','target_model')
-        validate_phase(baseline,'baseline'); storage.event(run_id,'baseline',{'score':baseline['score'],'count':baseline['count']})
+            failures=sum(not resolved_prediction(r, benchmark) for r in rows['rows'])
+            if failures and not rollout_only: raise ModelError(f'Target model failed on {failures}/{len(test)} {name} tasks','target_model')
+        initial_phase = 'rollout' if rollout_only else 'baseline'
+        validate_phase(baseline,initial_phase)
+        storage.event(run_id,initial_phase,{'score':baseline['score'],'count':baseline['count']})
         before = after = snapshot
         optimizer_trajectory = []
         agent_trajectory = []
         worker_usage = Usage().to_dict()
         worker_model = None
         mechanism_evolution_result = None
-        if composer_model and cfg.get('mechanism_model'):
+        if not rollout_only and composer_model and cfg.get('mechanism_model'):
             evolution_state = storage.read_checkpoint(run_id, 'mechanism-evolution')
-            mechanism_rounds = cfg['optimization_rounds'] if joint_evolution else cfg.get('mechanism_rounds', 1)
-            versioned_rounds = joint_evolution or 'mechanism_rounds' in cfg
+            rounds = cfg['optimization_rounds']
+            if saved_mechanism_version == 'suit-batch-v1':
+                rounds = 1
+            elif not joint_evolution and 'mechanism_rounds' in saved_settings:
+                rounds = saved_settings['mechanism_rounds']
             round_train = optimizer_train if joint_evolution else train
             incumbent_snapshot = snapshot
             skill_state = {}
@@ -719,8 +782,8 @@ def _execute(cfg,storage,run_id):
                     evolution_state['skill_state'] = skill_state
                 storage.checkpoint(run_id, 'mechanism-evolution', evolution_state)
 
-            for round_index in range(next_round, mechanism_rounds):
-                round_prefix = f'round-{round_index + 1}-' if versioned_rounds else ''
+            for round_index in range(next_round, rounds):
+                round_prefix = f'round-{round_index + 1}-' if mechanism_version != 'suit-batch-v1' else ''
                 round_history_start = len(evolution_history) - next_batch
                 if joint_evolution and allowance is not None:
                     used = skill_state['target_tasks'] + skill_state['worker_proposals']
@@ -885,7 +948,7 @@ def _execute(cfg,storage,run_id):
         if algorithm is not None and not joint_evolution:
             worker = BudgetGuard(make_worker(cfg), budget, cfg, storage, run_id, 'worker')
             checkpoint_options = dict(agent_options)
-            if external_class:
+            if external_class or workbuddy:
                 checkpoint_options['execution_agent'] = make_agent(AgentSnapshot(**snapshot.to_dict()))
             agent=CheckpointAgent(model,AgentSnapshot(**snapshot.to_dict()),storage,run_id,cfg['recovery_passes'],**checkpoint_options); agent.parallel_workers=int(cfg['parallel_workers']); algorithm.worker_model=CheckpointWorker(worker,storage,run_id); algorithm.worker_usage=Usage()
             if checkpoint:
@@ -907,7 +970,7 @@ def _execute(cfg,storage,run_id):
                 from .optimization_budget import optimize_with_allowance
                 agent.on_prediction=on_optimizer_row
                 opt=optimize_with_allowance(algorithm,agent,benchmark,optimizer_train,dev,cfg['optimization_rounds'],cfg.get('max_optimizer_calls'))
-                if any(not resolved_prediction(r) for r in agent.trajectory): raise ModelError('Optimizer evaluation contains model failures','optimizer')
+                if any(not resolved_prediction(r, benchmark) for r in agent.trajectory): raise ModelError('Optimizer evaluation contains model failures','optimizer')
                 storage.set_stage(run_id,'optimizing',count[0],count[0])
                 key=fingerprint(opt.after.to_dict())
                 checkpoint={'protocol_key':protocol_key,'snapshot_key':key,'before':opt.before.to_dict(),'after':opt.after.to_dict(),'trajectory':opt.trajectory,'worker_usage':algorithm.worker_usage.to_dict(),'agent_trajectory':list(agent.trajectory)}
@@ -927,12 +990,13 @@ def _execute(cfg,storage,run_id):
         reuse_final = (cfg['evaluation_version']=='optrsi-eval-v5'
                        and cfg['unchanged_snapshot_policy']=='reuse-baseline' and unchanged
                        and not test_uses_memory and not cfg.get('mechanism_model'))
-        if reuse_final:
+        if reuse_final and not rollout_only:
             for row in baseline['rows']:
                 stored=dict(row,cached_from_phase='baseline',requests=0,input_tokens=0,output_tokens=0,retries=0)
                 storage.save_prediction(run_id,'optimized-'+snapshot_key,stored)
             storage.event(run_id,'unchanged_snapshot_baseline_reused',{'tasks':len(test),'reason':'Identical Agent and frozen evaluation; no algorithm effect'})
-        optimized=run_phase(final_agent,'optimized-'+snapshot_key,test); validate_phase(optimized,'optimized'); check_cancel()
+        optimized=baseline if rollout_only else run_phase(final_agent,'optimized-'+snapshot_key,test)
+        validate_phase(optimized,'rollout' if rollout_only else 'optimized'); check_cancel()
         if cfg.get('executor_version')=='miniagent-resources-v1':
             expected_hash=fingerprint({k:getattr(after,k) for k in ('system_prompt','skill','resources')})
             direct_rows = (
@@ -955,6 +1019,7 @@ def _execute(cfg,storage,run_id):
             call=json.loads(event[0]);phase=call.get('phase','')
             name=('composer' if phase.startswith('composer-') else
                   'mechanism_evolution' if phase.startswith('mechanism-') else
+                  'rollout' if phase=='rollout' else
                   'baseline' if phase=='baseline' else
                   'test' if phase.startswith('optimized-') else 'optimization')
             bucket=phases.setdefault(name,dict(input_tokens=0,output_tokens=0,requests=0,request_latency_seconds=0.0))
@@ -1007,6 +1072,9 @@ def _execute(cfg,storage,run_id):
             result['mechanism_evolution'] = mechanism_evolution_result
         result['snapshot_changed']=any(getattr(before,k)!=getattr(after,k) for k in ('system_prompt','skill','resources'))
         result['comparison']['test_sampling']='baseline reused for unchanged snapshot' if reuse_final else 'independent final Test calls'
+        if rollout_only:
+            result['rollout'] = baseline
+            result['comparison']['test_sampling'] = 'single full-dataset rollout'
         result['comparison']['snapshot_changed']=result['snapshot_changed']
         from .diagnostics import optimization_diagnostics
         result['optimization_diagnostics']=optimization_diagnostics(result) if algorithm is not None else None

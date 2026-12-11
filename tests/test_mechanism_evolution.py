@@ -157,14 +157,13 @@ class EvolutionModel:
         return response, usage
 
 
-@pytest.mark.parametrize("algorithm, mechanism_rounds, reject_first_round", [
-    ("skillopt", None, False),
-    ("skillopt", 2, False),
-    (None, 2, False),
-    (None, 2, True),
+@pytest.mark.parametrize("rounds, reject_first_round", [
+    (1, False),
+    (2, False),
+    (2, True),
 ])
 def test_experiment_evolves_suits_in_four_task_batches(
-    tmp_path, monkeypatch, algorithm, mechanism_rounds, reject_first_round,
+    tmp_path, monkeypatch, rounds, reject_first_round,
 ):
     from optrsi.experiments import runner
 
@@ -174,17 +173,14 @@ def test_experiment_evolves_suits_in_four_task_batches(
     fake = EvolutionModel(answers, reject_first_round=reject_first_round)
     monkeypatch.setattr(runner, "OpenAICompatibleClient", lambda **kwargs: fake)
     monkeypatch.setattr(runner, "make_client", lambda cfg: fake)
-    monkeypatch.setattr(runner, "make_worker", lambda cfg: fake)
+    def unexpected_optimizer(*args, **kwargs):
+        pytest.fail("A mechanism-only run created a task optimizer or its worker")
 
-    if algorithm is None:
-        def unexpected_optimizer(*args, **kwargs):
-            pytest.fail("A mechanism-only run created a task optimizer or its worker")
-
-        monkeypatch.setattr(runner, "get_algorithm", unexpected_optimizer)
-        monkeypatch.setattr(runner, "make_worker", unexpected_optimizer)
+    monkeypatch.setattr(runner, "get_algorithm", unexpected_optimizer)
+    monkeypatch.setattr(runner, "make_worker", unexpected_optimizer)
 
     settings = {
-        "algorithm": algorithm,
+        "algorithm": None,
         "benchmark": "gsm8k",
         "model": "target-test",
         "worker_model": "target-test",
@@ -194,13 +190,11 @@ def test_experiment_evolves_suits_in_four_task_batches(
         "train_samples": 8,
         "dev_samples": 2,
         "test_samples": 2,
-        "optimization_rounds": 2 if algorithm is None else 0,
+        "optimization_rounds": rounds,
         "parallel_workers": 4,
         "recovery_passes": 0,
         "unchanged_snapshot_policy": "reuse-baseline",
     }
-    if mechanism_rounds is not None:
-        settings["mechanism_rounds"] = mechanism_rounds
     database = tmp_path / "evolution.db"
     with Storage(database) as storage:
         original_checkpoint = storage.checkpoint
@@ -210,7 +204,7 @@ def test_experiment_evolves_suits_in_four_task_batches(
             nonlocal interrupted
             original_checkpoint(run_id, name, payload)
             if (name == "mechanism-evolution" and payload["next_batch"] == 1
-                    and payload["next_round"] == (mechanism_rounds or 1) - 1 and not interrupted):
+                    and payload["next_round"] == rounds - 1 and not interrupted):
                 interrupted = True
                 raise RuntimeError("interrupt during mechanism training")
 
@@ -220,21 +214,18 @@ def test_experiment_evolves_suits_in_four_task_batches(
         monkeypatch.setattr(storage, "checkpoint", original_checkpoint)
         storage.reactivate("evolution")
         result = run_experiment(settings, storage, "evolution")
-        if mechanism_rounds == 2:
-            for batch in result["mechanism_evolution"]["history"]:
-                phase = f"mechanism-train-round-{batch['round']}-{batch['registry_version']}"
-                rows = storage.predictions_for("evolution", phase)
-                assert {row["sample_id"] for row in rows} == set(result["splits"]["train"])
+        for batch in result["mechanism_evolution"]["history"]:
+            phase = f"mechanism-train-round-{batch['round']}-{batch['registry_version']}"
+            rows = storage.predictions_for("evolution", phase)
+            assert {row["sample_id"] for row in rows} == set(result["splits"]["train"])
 
     evolution = result["mechanism_evolution"]
     protocol_settings = result["evaluation_protocol"]["settings"]
     assert protocol_settings["mechanism_token_growth_limit"] == TOKEN_GROWTH_LIMIT
-    assert protocol_settings.get("mechanism_rounds") == mechanism_rounds
-    assert protocol_settings["mechanism_evolution_version"] == (
-        "suit-batch-v1" if mechanism_rounds is None else "suit-batch-v2"
-    )
+    assert "mechanism_rounds" not in protocol_settings
+    assert protocol_settings["optimization_rounds"] == rounds
+    assert protocol_settings["mechanism_evolution_version"] == "suit-batch-v2"
     history = evolution["history"]
-    rounds = mechanism_rounds or 1
     assert len(history) == 2 * rounds
     assert fake.opinion_counts == [0, 1] * rounds
     assert all(len(batch["sample_ids"]) == 4 for batch in history)
@@ -257,17 +248,16 @@ def test_experiment_evolves_suits_in_four_task_batches(
     assert {row["harness_config"]["mechanisms"]["loop"] for row in result["optimized"]["rows"]} == {"react"}
     assert result["comparison"]["test_sampling"] == "independent final Test calls"
 
-    if algorithm is None:
-        assert result["algorithm"] is None
-        assert result["algorithm_manifest"] is None
-        assert result["optimizer_trajectory"] == []
-        assert result["usage"]["by_phase"]["optimization"]["requests"] == 0
-        assert result["snapshot_before"] == result["snapshot_after"]
-        assert result["snapshot_after"]["skill"] == ""
-        improvements = result["comparison"]["improved_tasks_with_mechanism_changes"]
-        assert {row["sample_id"] for row in improvements} == set(result["splits"]["test"])
-        assert all(row["mechanism_changes"] == {"loop": {"before": "direct", "after": "react"}}
-                   for row in improvements)
+    assert result["algorithm"] is None
+    assert result["algorithm_manifest"] is None
+    assert result["optimizer_trajectory"] == []
+    assert result["usage"]["by_phase"]["optimization"]["requests"] == 0
+    assert result["snapshot_before"] == result["snapshot_after"]
+    assert result["snapshot_after"]["skill"] == ""
+    improvements = result["comparison"]["improved_tasks_with_mechanism_changes"]
+    assert {row["sample_id"] for row in improvements} == set(result["splits"]["test"])
+    assert all(row["mechanism_changes"] == {"loop": {"before": "direct", "after": "react"}}
+               for row in improvements)
 
 
 @pytest.mark.parametrize("third_response_valid", [True, False])
@@ -304,8 +294,7 @@ def test_mechanism_proposal_format_retries(tmp_path, monkeypatch, third_response
         "train_samples": 8,
         "dev_samples": 2,
         "test_samples": 2,
-        "optimization_rounds": 0,
-        "mechanism_rounds": 1,
+        "optimization_rounds": 1,
         "retries": 0,
         "recovery_passes": 0,
     }
@@ -342,11 +331,11 @@ def test_pilot_configs_enable_two_mechanism_rounds():
     configs = Path(__file__).resolve().parents[1] / "configs"
     reference = load_config(configs / "pilot_reference_searchqa.json")
     assert reference["algorithm"] == load_config()["algorithm"] == "skillopt"
-    assert reference["mechanism_rounds"] == reference["optimization_rounds"] == 2
+    assert reference["optimization_rounds"] == 2
     for benchmark in ("math", "searchqa"):
         mechanism_only = load_config(configs / f"pilot_reference_{benchmark}_mechanism_only.json")
         assert mechanism_only["algorithm"] is None
-        assert mechanism_only["mechanism_rounds"] == 2
+        assert mechanism_only["optimization_rounds"] == 2
 
 
 @pytest.mark.parametrize("adapter", ["independent-v0.3", "independent-v0.4", "independent-v0.5"])
@@ -404,7 +393,7 @@ def test_skill_and_mechanisms_evolve_as_one_candidate(tmp_path, monkeypatch, ada
         "algorithm": "skillopt", "algorithm_adapter_version": adapter, "benchmark": "gsm8k",
         "data_source": "fixture", "model": "target-test", "composer_model": "composer-test",
         "mechanism_model": "evolution-test", "train_samples": 9, "optimizer_train_samples": 8,
-        "dev_samples": 2, "test_samples": 2, "optimization_rounds": 2, "mechanism_rounds": 2,
+        "dev_samples": 2, "test_samples": 2, "optimization_rounds": 2,
         "max_optimizer_calls": 28,
     }
     run_id = "joint"

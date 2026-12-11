@@ -37,7 +37,9 @@ out_harness_options:
 
 这些也是默认值。`max_runtime` 与内置 Harness 共用 `harness_config.py` 中的 `DEFAULT_MAX_RUNTIME`，当前为 1200 秒，实验显式配置的值优先，检查点按保存值恢复。`max_turns` 限制 SDK 轮次及单次任务的桥接模型请求数，`max_runtime` 是 SDK 执行超时秒数。项目原有请求、Token、费用和重试预算仍然生效；结束时会等待已发出的模型请求按项目超时规则退出，确保统计完整。
 
-Claude Code 会话只提供下述两个 OPTRSI Skill 读取工具，两者默认授权。已有配置可保留空的 `allowed_tools` 列表，也可填写这两个工具的完整名称。配置其他工具名称时，适配器会在启动前报错。每个任务在独立临时目录中运行，通过进程内 MCP 服务读取项目 Skill。
+Claude Code 主会话默认可以使用两个 OPTRSI Skill 读取工具，也可以通过 `Agent` 将独立推理或核验委派给 `benchmark-helper`。主会话在收到子 Agent 的结果后继续执行。子 Agent 继承当前模型，使用同样的 Skill 读取工具，模型请求计入同一任务的预算。每个任务通过进程内 MCP 服务读取独立临时目录中的项目 Skill。
+
+已有配置可保留空的 `allowed_tools` 列表，也可填写这两个 Skill 工具的完整名称。配置其他工具名称时，适配器会在启动前报错。原生自动记忆关闭。
 
 ## 项目 Skill 与工具
 

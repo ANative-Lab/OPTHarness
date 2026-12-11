@@ -193,6 +193,11 @@ class ExecutionContext:
             self.state.usage["output_tokens"] = self.usage.output_tokens
             self.check_runtime_limit()
 
+    def auxiliary_client(self, model_name, default_factory):
+        factory = getattr(self.model, "auxiliary_client", default_factory)
+        options = {} if self.auxiliary_timeout is None else {"timeout": self.auxiliary_timeout}
+        return factory(model=model_name, **options)
+
     def call_auxiliary_model(self, model, messages: list[dict[str, str]]) -> str:
         self.check_runtime_limit()
         options = {} if self.auxiliary_max_tokens is None else {"max_tokens": self.auxiliary_max_tokens}

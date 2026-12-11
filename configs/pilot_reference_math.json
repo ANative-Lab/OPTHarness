@@ -9,7 +9,6 @@
   "optimizer_train_samples": null,
   "max_optimizer_calls": 4096,
   "optimization_rounds": 2,
-  "mechanism_rounds": 2,
   "mode": "pilot",
   "experiment_class": "pilot",
   "data_source": "public",

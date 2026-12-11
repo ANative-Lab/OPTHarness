@@ -111,7 +111,7 @@ def fake_sdk(monkeypatch):
         yield Result(response['content'][0]['text'])
     def tool(name, description, schema):
         return lambda handler: SimpleNamespace(name=name, handler=handler, schema=schema)
-    module = SimpleNamespace(ClaudeAgentOptions=Options, ResultMessage=Result, query=query,
+    module = SimpleNamespace(ClaudeAgentOptions=Options, AgentDefinition=Options, ResultMessage=Result, query=query,
         tool=tool, create_sdk_mcp_server=lambda **kwargs: kwargs)
     monkeypatch.setitem(sys.modules, 'claude_agent_sdk', module)
     return seen, module
@@ -129,10 +129,14 @@ def test_final_result_only_and_private_workspace(fake_sdk):
     assert opts.system_prompt['append'].startswith('system instruction\n')
     assert not Path(opts.cwd).exists()
     assert opts.setting_sources == ['project'] and opts.permission_mode == 'dontAsk'
-    assert opts.tools == []
+    assert opts.tools == ['Agent']
     assert set(opts.allowed_tools) == {
-        'mcp__optrsi_skills__get_skill_info', 'mcp__optrsi_skills__get_skill',
+        'Agent(benchmark-helper)', 'mcp__optrsi_skills__get_skill_info', 'mcp__optrsi_skills__get_skill',
     }
+    helper = opts.agents['benchmark-helper']
+    assert set(helper.tools) == {'mcp__optrsi_skills__get_skill_info', 'mcp__optrsi_skills__get_skill'}
+    assert helper.model == 'inherit' and helper.background is False
+    assert opts.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] == '1'
     assert set(t.name for t in opts.mcp_servers['optrsi_skills']['tools']) == {'get_skill_info', 'get_skill'}
 
     async def incomplete(**kwargs):
@@ -237,11 +241,14 @@ def test_external_protocol_identity_is_separate():
     ('mcp__optrsi_skills__get_skill_info', {'skill_id': 'evidence-qa'}, 'supplied material'),
     ('mcp__optrsi_skills__get_skill', {'skill_id': 'evidence-qa'}, 'Checking Evidence'),
     ('mcp__optrsi_skills__get_skill', {'skill_id': 'math-verification'}, 'Checking a Solution'),
+    ('Agent', {'subagent_type': 'benchmark-helper', 'description': 'Check benchmark solution',
+               'prompt': 'Independently verify the benchmark solution.'}, 'subagent-verified'),
 ])
 def test_real_sdk_executes_tool_loop_through_project_client(tool_name, arguments, marker):
     """Optional SDK test; all model HTTP requests go to a local mock server."""
     pytest.importorskip('claude_agent_sdk')
     seen = []
+    delegates = tool_name == 'Agent'
 
     class Upstream(BaseHTTPRequestHandler):
         def log_message(self, *args): pass
@@ -249,7 +256,8 @@ def test_real_sdk_executes_tool_loop_through_project_client(tool_name, arguments
             payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             seen.append(payload)
             has_result = len(seen) > 1
-            message = ({'role': 'assistant', 'content': 'bridge-smoke'} if has_result else {
+            text = 'subagent-verified' if delegates and len(seen) == 2 else 'bridge-smoke'
+            message = ({'role': 'assistant', 'content': text} if has_result else {
                 'role': 'assistant', 'content': None, 'tool_calls': [{
                     'id': 'call_smoke', 'type': 'function', 'function': {'name': tool_name,
                     'arguments': json.dumps(arguments)}}]})
@@ -267,15 +275,19 @@ def test_real_sdk_executes_tool_loop_through_project_client(tool_name, arguments
         agent = ClaudeCodeAgent(model, AgentSnapshot('Answer accurately.', ''), settings={
             'out_harness_options': {'max_runtime': 45, 'max_turns': 3}})
         answer, row = agent.answer(Sample('smoke',
-            'Use the project Skill tool, then return bridge-smoke.', 'bridge-smoke'))
-        assert answer == 'bridge-smoke' and not row['error']
-        assert len(seen) == row['requests'] == 2
-        assert row['input_tokens'] == 20 and row['output_tokens'] == 10
-        assert any(marker in str(m.get('content')) for m in seen[-1]['messages'])
-        for payload in seen:
-            assert {t['function']['name'] for t in payload['tools']} == {
-                'mcp__optrsi_skills__get_skill_info', 'mcp__optrsi_skills__get_skill',
-            }
+            f'Use {tool_name}, then return bridge-smoke.', 'bridge-smoke'))
+        assert answer == 'bridge-smoke', row['error']
+        assert not row['error']
+        requests = 3 if delegates else 2
+        assert len(seen) == row['requests'] == requests
+        assert row['input_tokens'] == 10 * requests and row['output_tokens'] == 5 * requests
+        assert any(m['role'] == 'tool' and marker in str(m['content']) for m in seen[-1]['messages'])
+        skill_tools = {'mcp__optrsi_skills__get_skill_info', 'mcp__optrsi_skills__get_skill'}
+        assert {t['function']['name'] for t in seen[0]['tools']} == {'Agent', *skill_tools}
+        if delegates:
+            assert any(arguments['prompt'] in str(m.get('content')) for m in seen[1]['messages'])
+            assert {t['function']['name'] for t in seen[1].get('tools', [])} == skill_tools
+        assert {t['function']['name'] for t in seen[-1]['tools']} == {'Agent', *skill_tools}
         first_request = str(seen[0]['messages'])
         assert 'evidence-qa' in first_request and 'math-verification' in first_request
         assert 'Checking Evidence' not in first_request and 'Checking a Solution' not in first_request

@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import json
 import secrets
+from socketserver import ThreadingMixIn, UnixStreamServer
 import threading
 
 from optrsi.models import ModelError, Usage
@@ -13,7 +14,7 @@ from .protocols.base import ProtocolError
 
 
 class ModelBridge:
-    def __init__(self, model, *, phase, sample_id, source='anthropic_messages', target='openai_chat', max_calls=100, tool_handler=None):
+    def __init__(self, model, *, phase, sample_id, source='anthropic_messages', target='openai_chat', max_calls=100, tool_handler=None, socket_path=None):
         self.model = model
         self.phase = phase
         self.sample_id = sample_id
@@ -27,6 +28,7 @@ class ModelBridge:
         self.lock = threading.Lock()
         self.tool_handler = tool_handler
         self.context = copy_context()
+        self.socket_path = socket_path
 
     def complete(self, payload):
         request = self.source.decode_request(payload)
@@ -117,11 +119,17 @@ class ModelBridge:
                     message = str(exc) if isinstance(exc, (ModelError, ProtocolError)) else type(exc).__name__
                     self.send_json(status, {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': message}})
 
-        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        if self.socket_path is None:
+            self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+            self.url = f'http://127.0.0.1:{self.server.server_port}'
+        else:
+            class UnixHTTPServer(ThreadingMixIn, UnixStreamServer):
+                pass
+
+            self.server = UnixHTTPServer(str(self.socket_path), Handler)
         self.server.daemon_threads = False  # Join in-flight model calls before reading final usage.
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': .05}, daemon=True)
         self.thread.start()
-        self.url = f'http://127.0.0.1:{self.server.server_port}'
         return self
 
     def __exit__(self, *args):

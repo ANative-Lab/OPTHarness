@@ -6,11 +6,12 @@
 
 ## 环境要求
 
-- Python 3.10 或更高版本（建议 Python 3.11/3.12）。
+- 项目基础功能支持 Python 3.10 或更高版本，推荐使用 Python 3.12。WorkBuddy Code 还需要按下文准备专用的 Python 3.12 运行环境。
 - Linux、macOS 或 Windows 的 WSL2 环境。当前实验执行器依赖 Unix 的 `fcntl` 模块，不支持直接在原生 Windows Python 中运行；Windows 用户请在 WSL2 终端执行下文的 Bash 命令。
 - 使用 Git 克隆和贡献代码时需要安装 Git；下载源码压缩包后仅运行项目不需要 Git。
 - 运行仓库自带的静态网页不需要 Node.js。使用可选的 Vite 开发/构建流程时，需要满足实际安装的 Vite 版本要求；`web/package.json` 当前使用 `latest`，未固定前端依赖版本。
 - 调用在线模型需要可访问的兼容 OpenAI API 服务和对应 API Key。
+- 运行 WorkBuddy Code 需要 Docker Engine 和 Docker Compose v2，以及可访问的 Docker 服务。具体准备要求见 [WorkBuddy Code 环境](#workbuddy-code-环境)。
 
 ## 获取代码与安装
 
@@ -24,7 +25,7 @@ cd OPTRSI
 如果已经克隆，请直接进入自己的项目根目录，无需再次下载。创建虚拟环境并安装网页运行依赖：
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e '.[web]'
@@ -46,6 +47,26 @@ python -m pip install -e '.[web,data,math,test]'
 ```
 
 若 Linux 提示无法创建虚拟环境或缺少 `ensurepip`，请先通过系统包管理器安装当前 Python 版本对应的 `venv` 支持，再重试。
+
+### WorkBuddy Code 环境
+
+WorkBuddy Code 在 Docker 任务容器中执行代码修改，并通过官方 `CompositeVerifier` 评分。内置组合 Harness、Claude Code 和 Pi 的 WorkBuddy 执行路径均使用任务容器。运行该基准前，需要完成以下准备。
+
+1. 安装 Docker Engine 和 Docker Compose v2。Linux 可通过 Docker 官方安装说明安装 Engine 和 Compose 插件，macOS、Windows / WSL2 可使用 Docker Desktop。WSL2 用户需要启用对应发行版的 Docker 集成，并在 WSL2 终端运行项目。安装入口见 [Docker 官方文档](https://docs.docker.com/get-started/get-docker/)。
+2. 启动 Docker 服务，并确保运行项目的用户有权访问它。在运行项目的同一终端执行以下检查，`docker info` 应能返回服务端信息。
+
+   ```bash
+   docker --version
+   docker compose version
+   docker info
+   ```
+
+3. 准备安装了 Harbor 和 WorkBuddy Bench 依赖的专用 Python 3.12 环境。当前适配器从运行 OPTRSI 的 Python 环境中查找 `share/workbuddy/bin/python`，内置组合 Harness 还会使用 `share/workbuddy/lib/python3.12/site-packages`。例如，主环境为 `.venv` 时，对应路径为 `.venv/share/workbuddy/bin/python`。该环境需要能够导入 `harbor.environments.docker.docker.DockerEnvironment` 和 `workbuddy_bench.judge.CompositeVerifier`。上游安装资料见 [Harbor](https://harborframework.com/docs) 和 [WorkBuddy Bench 数据集](https://huggingface.co/datasets/tencent/workbuddy-bench)。
+4. 将官方 Code 任务数据准备到 `data/workbuddy_bench/code/wb-bench-code-v1.0/tasks/`，保留每个任务的指令、环境配置和评分资源。当前加载器要求完整的 80 个任务，使用 Full / Public 配置。配置示例见 [full_workbuddy_code.json](configs/full_workbuddy_code.json)。
+
+仓库目前缺少 Harbor / WorkBuddy 专用环境的安装脚本与依赖版本声明，`pip install -e '.[web]'` 仅完成主项目及网页依赖安装。上述专用环境需要结合上游安装资料和适配器要求单独准备，完整安装流程仍待补齐。任务镜像由 Harbor 根据各任务的环境配置构建或启动，首次运行需要预留镜像下载与构建时间及磁盘空间。
+
+使用 Claude Code 执行时，还需安装上表中的 `.[claude]`。使用 Pi 执行时，需安装 Node.js 22.19.0 或更高版本，并安装 Pi SDK。相关命令见 [外部 Harness 接入与运行](docs/EXTERNAL_HARNESS.md)。
 
 ## 配置模型服务
 
@@ -138,13 +159,16 @@ Claude Code 和 Pi 均可作为外部 Harness 参与对比实验。两者复用�
 
 **Git 克隆不包含实验数据。** 当前 `.gitignore` 排除了 `data/`，仓库中没有已跟踪的数据文件；不能把“源码已下载”视为“标准实验已经可以运行”。内置的小型 fixture 在 Python 源码中，可用于上面的离线检查。
 
-标准 Pilot / Full 实验需要各自的 Train 池、留出集和匹配的 manifest。默认目录如下：
+GSM8K、SearchQA、HotpotQA、TriviaQA、MuSiQue 和 MATH 的标准 Pilot / Full 实验需要各自的 Train 池、留出集和匹配的 manifest。各基准的默认目录如下。
 
 | 基准 | 默认数据目录 |
 | --- | --- |
 | GSM8K、SearchQA、HotpotQA | `data/native_v1/` |
 | TriviaQA | `data/native_v2/` |
 | MuSiQue、MATH | `data/native_extended_v1/` |
+| WorkBuddy Code | `data/workbuddy_bench/code/` |
+
+WorkBuddy Code 使用官方任务目录和 `CompositeVerifier`，当前配置执行完整的 80 个公开任务，Train / Dev 样本数及优化轮数均为 0。运行前请完成 [WorkBuddy Code 环境](#workbuddy-code-环境) 中的 Docker、专用 Python 环境和任务数据准备。
 
 现有数据准备入口及其前提：
 

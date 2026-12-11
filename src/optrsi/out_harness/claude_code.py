@@ -2,6 +2,8 @@
 import asyncio
 import json
 from pathlib import Path
+import shlex
+import shutil
 from tempfile import TemporaryDirectory
 import time
 
@@ -16,6 +18,7 @@ from .resources import ALLOWED_TOOLS, SERVER_NAME, prepare_resources
 
 SDK_VERSION = '0.2.189'
 BRIDGE_VERSION = 'anthropic-openai-v1'
+BENCHMARK_SUBAGENT = 'benchmark-helper'
 
 
 def sdk():
@@ -33,7 +36,7 @@ def validate_settings(settings):
 
 
 class ClaudeCodeAgent(ExternalHarnessAgent):
-    version = {'sdk': SDK_VERSION, 'bridge': BRIDGE_VERSION, 'resources': 'project-skills-v3'}
+    version = {'sdk': SDK_VERSION, 'bridge': BRIDGE_VERSION, 'resources': 'project-skills-v4'}
     validate_settings = staticmethod(validate_settings)
 
     @staticmethod
@@ -69,7 +72,7 @@ class ClaudeCodeAgent(ExternalHarnessAgent):
                     'request_content_hash': fingerprint(prompt), 'memory_retrieval': retrieval}
         return prompt, metadata
 
-    async def query(self, prompt, bridge, directory):
+    async def query(self, prompt, bridge, directory, *, workspace=None):
         api = sdk()
         options = self.settings.get('out_harness_options', {})
         result = None
@@ -78,28 +81,59 @@ class ClaudeCodeAgent(ExternalHarnessAgent):
         system_prompt = (
             f'{self.snapshot.system_prompt}\n\n'
             f'Available OPTRSI skills:\n{json.dumps(skills, ensure_ascii=False)}\n'
-            'Use mcp__optrsi_skills__get_skill with the Skill id to read its instructions when relevant.'
+            'Use mcp__optrsi_skills__get_skill with the Skill id to read its instructions when relevant.\n'
+            f'Use Agent with subagent_type="{BENCHMARK_SUBAGENT}" to delegate independent reasoning or '
+            'verification when useful. Give it the relevant problem context and use its findings in your final answer.'
         )
+        env = {
+            'ANTHROPIC_API_KEY': bridge.token, 'ANTHROPIC_AUTH_TOKEN': bridge.token,
+            'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1',
+            'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS': '1',
+            'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '1',
+            'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS': '1',
+            'CLAUDE_CODE_USE_BEDROCK': '0',
+            'CLAUDE_CODE_USE_VERTEX': '0', 'CLAUDE_CODE_USE_FOUNDRY': '0',
+        }
+        cli_options = {}
+        if workspace is None:
+            env.update(ANTHROPIC_BASE_URL=bridge.url, CLAUDE_CONFIG_DIR=str(Path(directory) / '.claude-config'))
+        else:
+            launcher = Path(directory) / 'claude'
+            command = ['docker', 'exec', '-i', '-w', '/workspace']
+            for name in (*env, 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_AGENT_SDK_VERSION'):
+                command.extend(['-e', name])
+            command.extend([workspace['container_id'], 'python3', '/opt/optrsi-claude/claude_cli.py'])
+            launcher.write_text('#!/bin/sh\nexec ' + shlex.join(command) + ' "$@"\n', encoding='utf-8')
+            launcher.chmod(0o700)
+            cli_options['cli_path'] = launcher
+            log_path = Path(workspace['trial_dir']) / 'agent' / 'claude-stderr.log'
+
+            def log_stderr(line):
+                with log_path.open('a', encoding='utf-8') as log:
+                    log.write(line.rstrip('\n') + '\n')
+
+            cli_options['stderr'] = log_stderr
         opts = api.ClaudeAgentOptions(
             model=self.model.model,
             system_prompt={'type': 'preset', 'preset': 'claude_code', 'append': system_prompt},
             cwd=directory,
             max_turns=options.get('max_turns', 100),
-            tools=[],
-            allowed_tools=list(ALLOWED_TOOLS),
+            tools=['Agent'],
+            allowed_tools=[f'Agent({BENCHMARK_SUBAGENT})', *ALLOWED_TOOLS],
+            agents={BENCHMARK_SUBAGENT: api.AgentDefinition(
+                description='Independently solve or verify a delegated benchmark subproblem.',
+                prompt='Analyze the delegated problem and return your findings with concise supporting reasoning.',
+                tools=list(ALLOWED_TOOLS),
+                model='inherit',
+                background=False,
+            )},
             permission_mode='dontAsk',
             setting_sources=['project'],
             mcp_servers={SERVER_NAME: server},
             strict_mcp_config=True,
             thinking={'type': 'disabled'},
-            env={'ANTHROPIC_BASE_URL': bridge.url, 'ANTHROPIC_API_KEY': bridge.token,
-                 'ANTHROPIC_AUTH_TOKEN': bridge.token,
-                 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1',
-                 'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS': '1',
-                 'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '1',
-                 'CLAUDE_CONFIG_DIR': str(Path(directory) / '.claude-config'),
-                 'CLAUDE_CODE_USE_BEDROCK': '0', 'CLAUDE_CODE_USE_VERTEX': '0',
-                 'CLAUDE_CODE_USE_FOUNDRY': '0'},
+            env=env,
+            **cli_options,
         )
         async for message in api.query(prompt=prompt, options=opts):
             if isinstance(message, api.ResultMessage):
@@ -118,6 +152,9 @@ class ClaudeCodeAgent(ExternalHarnessAgent):
         return result.result.strip(), result
 
     def answer(self, sample):
+        return self._answer(sample)
+
+    def _answer(self, sample, *, workspace=None, socket_path=None):
         started = time.perf_counter()
         options = self.settings.get('out_harness_options', {})
         max_runtime = options.get('max_runtime', DEFAULT_MAX_RUNTIME)
@@ -126,14 +163,17 @@ class ClaudeCodeAgent(ExternalHarnessAgent):
             budget.start(max_runtime)
         prompt, metadata = self.prompt(sample)
         bridge = ModelBridge(self.model, phase=getattr(self, 'phase', 'evaluation'), sample_id=sample.id,
-                             max_calls=options.get('max_turns', 100))
+                             max_calls=options.get('max_turns', 100), socket_path=socket_path)
         row = {'sample_id': sample.id, 'question': sample.question, 'answer': '', 'error': None,
                'error_category': None, 'snapshot_version': self.snapshot.version,
                'out_harness': 'claude_code', **metadata}
         try:
             with TemporaryDirectory(prefix='optrsi-claude-') as directory, bridge:
+                query = self.query(prompt, bridge, directory) if workspace is None else self.query(
+                    prompt, bridge, directory, workspace=workspace,
+                )
                 answer, result = asyncio.run(asyncio.wait_for(
-                    self.query(prompt, bridge, directory),
+                    query,
                     timeout=budget.remaining() if budget is not None else max_runtime))
             row.update(answer=answer, session_id=result.session_id, step_count=result.num_turns,
                        termination_reason='completed')
@@ -151,3 +191,27 @@ class ClaudeCodeAgent(ExternalHarnessAgent):
             self.usage.add(usage)
             self.trajectory.append(row)
         return row['answer'], row
+
+
+class WorkBuddyClaudeCodeAgent(ClaudeCodeAgent):
+    def _evaluate_sample(self, benchmark, sample):
+        from optrsi.benchmarks.workbuddy import docker_env
+        from optrsi.benchmarks.workbuddy.code import readonly_mount, verify_workspace
+
+        # The pinned SDK ships the native CLI, so task images need no installer.
+        binary = Path(sdk().__file__).parent / '_bundled' / 'claude'
+        if not binary.is_file():
+            raise RuntimeError('WorkBuddy requires the native Claude CLI bundled with claude-agent-sdk')
+        with TemporaryDirectory(prefix='optrsi-wb-') as directory:
+            bridge_dir = Path(directory)
+            relay = Path(docker_env.__file__).with_name('claude_cli.py')
+            shutil.copyfile(relay, bridge_dir / relay.name)
+            mounts = [
+                readonly_mount(bridge_dir, '/opt/optrsi-claude'),
+                readonly_mount(binary, '/opt/optrsi-claude-bin'),
+            ]
+            with docker_env.task_workspace(sample.metadata['task_path'], mounts=mounts) as (request, workspace):
+                _, row = self._answer(
+                    sample, workspace=workspace, socket_path=bridge_dir / 'model.sock',
+                )
+                return verify_workspace(benchmark, sample, request, row)

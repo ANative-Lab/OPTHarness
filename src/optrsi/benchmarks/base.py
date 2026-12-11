@@ -9,6 +9,7 @@ class Benchmark(ABC):
     name: str = "base"
     description: str = ""
     metric: str = "exact_match"
+    verifier_scores: bool = False
     source_url: str = ""
     version: str = "bundled-fixture-v0.1"
     @abstractmethod
@@ -50,7 +51,15 @@ class Benchmark(ABC):
                 'scope':'numeric final answer' if self.name=='gsm8k' else 'answer only; no retrieval, supporting-fact or joint score'}
     def metric_names(self): return [self.metric]
     def annotate(self, row, sample):
-        row['metrics']={key:0.0 for key in self.metric_names()} if row.get('error') else self.score_metrics(row.get('answer',row.get('prediction','')),sample.answer,sample)
+        if self.verifier_scores:
+            rewards = row.get('rewards') or {}
+            names = self.metric_names()
+            missing = [key for key in names if rewards.get(key) is None]
+            if missing:
+                raise ValueError(f"{self.name} sample {sample.id} is missing verifier scores: {', '.join(missing)}")
+            row['metrics'] = {key: rewards[key] for key in names}
+        else:
+            row['metrics']={key:0.0 for key in self.metric_names()} if row.get('error') else self.score_metrics(row.get('answer',row.get('prediction','')),sample.answer,sample)
         row['score']=row['metrics'][self.metric]
         return row
     def summarize(self, rows):

@@ -9,13 +9,13 @@ from optrsi.models import ModelError, OpenAICompatibleClient
 from optrsi.storage import Storage
 
 
-def guard(db, client, cfg):
+def guard(db, client, cfg, role='worker'):
     state=dict(lock=threading.RLock(), requests=0, tokens=0, reserved_tokens=0,
                reserved_cost=0., cost_usd=0.)
-    return BudgetGuard(client, state, cfg, db, 'run', 'target')
+    return BudgetGuard(client, state, cfg, db, 'run', role)
 
 
-def test_task_http_limit_survives_restart_and_keeps_sample_phase_identity(tmp_path, monkeypatch):
+def test_worker_http_limit_survives_restart_and_keeps_sample_phase_identity(tmp_path, monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         calls=0
         def do_POST(self):
@@ -57,7 +57,7 @@ def test_task_http_limit_survives_restart_and_keeps_sample_phase_identity(tmp_pa
         server.shutdown();server.server_close()
 
 
-def test_migrates_overwritten_historical_failures_without_more_http(tmp_path):
+def test_worker_migrates_overwritten_historical_failures_without_more_http(tmp_path):
     cfg=load_config(overrides=dict(retries=1,recovery_passes=1))
     with Storage(tmp_path/'migration.db') as db:
         db.create('run',cfg)

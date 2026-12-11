@@ -29,7 +29,7 @@ FULL_PROFILES = {'full-screen-v1':{'train_samples':8,'dev_samples':4,'optimizati
 def fingerprint(protocol):
     return hashlib.sha256(json.dumps(protocol, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()[:24]
 
-def comparison_protocol(config, manifest, splits):
+def comparison_protocol(config, manifest, splits, *, saved_settings=None):
     keys = ('benchmark', 'model', 'worker_model', 'model_revision', 'worker_model_revision',
             'base_url', 'worker_base_url', 'seed', 'mode', 'data_source',
             'train_samples', 'dev_samples', 'test_samples', 'optimization_rounds',
@@ -53,8 +53,6 @@ def comparison_protocol(config, manifest, splits):
     if config.get('mechanism_model'):
         keys+=('mechanism_model',)
         keys+=('mechanism_evolution_version', 'mechanism_batch_size', 'mechanism_token_growth_limit')
-        if 'mechanism_rounds' in config:
-            keys+=('mechanism_rounds',)
     if config.get('harness_config') is not None:
         keys+=('harness_config',)
     if config.get('out_harness'):
@@ -63,6 +61,9 @@ def comparison_protocol(config, manifest, splits):
     if config.get('max_output_tokens') is not None:
         keys+=('max_output_tokens',)
     settings = {k: config.get(k) for k in keys}
+    # Older runs recorded a separate mechanism schedule in their checkpoint identity.
+    if config.get('mechanism_model') and saved_settings and 'mechanism_rounds' in saved_settings:
+        settings['mechanism_rounds'] = saved_settings['mechanism_rounds']
     harness_config = config.get('harness_config') or {}
     mechanisms = harness_config.get('mechanisms', {})
     if (

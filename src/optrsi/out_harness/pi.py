@@ -2,6 +2,7 @@
 import json
 import math
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -58,6 +59,9 @@ class PiAgent(ExternalHarnessAgent):
             raise RuntimeError('Pi SDK version must be 1.7.0; reinstall the SDK dependencies')
 
     def answer(self, sample):
+        return self._answer(sample)
+
+    def _answer(self, sample, *, workspace=None, socket_path=None):
         started = time.perf_counter()
         options = self.settings.get('out_harness_options', {})
         max_runtime = options.get('max_runtime', DEFAULT_MAX_RUNTIME)
@@ -90,16 +94,33 @@ class PiAgent(ExternalHarnessAgent):
                     except (KeyError, ValueError, TypeError) as exc:
                         return {'error': str(exc)}
                 bridge = ModelBridge(self.model, phase=getattr(self, 'phase', 'evaluation'), sample_id=sample.id,
-                    source='openai_chat', max_calls=options.get('max_turns', 100), tool_handler=tool_handler)
+                    source='openai_chat', max_calls=options.get('max_turns', 100), tool_handler=tool_handler,
+                    socket_path=socket_path)
                 with bridge:
-                    config = {'cwd': directory, 'bridge_url': bridge.url, 'token': bridge.token,
+                    config = {'cwd': directory, 'bridge_url': getattr(bridge, 'url', None), 'token': bridge.token,
                               'model': self.model.model, 'max_tokens': self.settings.get('max_tokens', 8192),
                               'system_prompt': self.snapshot.system_prompt, 'prompt': prompt}
-                    result = subprocess.run(['node', str(SDK_DIR / 'run.mjs')], input=json.dumps(config),
-                        text=True, capture_output=True,
-                        timeout=budget.remaining() if budget is not None else max_runtime)
+                    timeout = budget.remaining() if budget is not None else max_runtime
+                    command = ['node', str(SDK_DIR / 'run.mjs')]
+                    if workspace is not None:
+                        if timeout <= 0:
+                            raise ModelError('Pi exceeded the task runtime', 'timeout')
+                        config.update(cwd='/workspace', agent_dir='/tmp/optrsi-pi', bridge_socket='/opt/optrsi-pi-bridge/model.sock')
+                        command = [
+                            'docker', 'exec', '-i', '-w', '/workspace',
+                            '-e', 'LD_LIBRARY_PATH=/opt/optrsi-node/lib', workspace['container_id'],
+                            'timeout', '--kill-after=5s', f'{timeout:g}s',
+                            '/opt/optrsi-node/bin/node', '/opt/optrsi-pi/run.mjs',
+                        ]
+                        timeout += 10  # Allow the container-side deadline to stop Pi before verification.
+                    result = subprocess.run(command, input=json.dumps(config), text=True, capture_output=True, timeout=timeout)
+                    if workspace is not None and result.stderr:
+                        log_path = Path(workspace['trial_dir']) / 'agent' / 'pi-stderr.log'
+                        log_path.write_text(result.stderr, encoding='utf-8')
                     if bridge.error:
                         raise bridge.error
+                    if workspace is not None and result.returncode == 124:
+                        raise ModelError('Pi exceeded the task runtime', 'timeout')
                     if result.returncode:
                         raise ModelError('Pi SDK process failed: ' + result.stderr[-4000:], 'external_harness')
                     output = json.loads(result.stdout)
@@ -119,3 +140,50 @@ class PiAgent(ExternalHarnessAgent):
             self.usage.add(usage)
             self.trajectory.append(row)
         return row['answer'], row
+
+
+def node_mounts(readonly_mount):
+    executable = shutil.which('node')
+    if executable is None:
+        raise RuntimeError('Pi requires Node.js >= 22.19.0')
+    node = Path(executable).resolve()
+    mounts = [readonly_mount(node, '/opt/optrsi-node/bin/node')]
+    dependencies = subprocess.run(['ldd', str(node)], text=True, capture_output=True)
+    if dependencies.returncode:
+        if 'not a dynamic executable' in dependencies.stdout + dependencies.stderr:
+            return mounts
+        raise RuntimeError(f'Could not inspect Pi Node.js dependencies: {dependencies.stderr.strip()}')
+    runtime_lib = node.parent.parent / 'lib'
+    # Use the task image's system libraries when Node is installed system-wide.
+    if runtime_lib in (Path('/lib'), Path('/usr/lib')):
+        return mounts
+    for line in dependencies.stdout.splitlines():
+        match = re.match(r'\s*(\S+)\s+=>\s+(/\S+)', line)
+        if match:
+            name, path = match.groups()
+            library = Path(path).resolve()
+            if library.is_relative_to(runtime_lib):
+                mounts.append(readonly_mount(library, f'/opt/optrsi-node/lib/{name}'))
+    return mounts
+
+
+class WorkBuddyPiAgent(PiAgent):
+    def __init__(self, model, snapshot, *, settings):
+        super().__init__(model, snapshot, settings=settings)
+        from optrsi.benchmarks.workbuddy.code import readonly_mount
+
+        self.runtime_mounts = [
+            readonly_mount(SDK_DIR, '/opt/optrsi-pi'),
+            *node_mounts(readonly_mount),
+        ]
+
+    def _evaluate_sample(self, benchmark, sample):
+        from optrsi.benchmarks.workbuddy.code import readonly_mount, verify_workspace
+        from optrsi.benchmarks.workbuddy.docker_env import task_workspace
+
+        with TemporaryDirectory(prefix='optrsi-wb-pi-') as directory:
+            bridge_dir = Path(directory)
+            mounts = [*self.runtime_mounts, readonly_mount(bridge_dir, '/opt/optrsi-pi-bridge')]
+            with task_workspace(sample.metadata['task_path'], mounts=mounts) as (request, workspace):
+                _, row = self._answer(sample, workspace=workspace, socket_path=bridge_dir / 'model.sock')
+                return verify_workspace(benchmark, sample, request, row)

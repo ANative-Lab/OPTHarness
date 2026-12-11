@@ -15,7 +15,7 @@ from optrsi.benchmarks.context import hydrate_contexts
 from optrsi.core import AgentSnapshot
 from optrsi.experiments.runner import load_config, make_client
 from optrsi.harness.composer import compose
-from optrsi.harness.mechanism_registry import MechanismRegistry
+from optrsi.harness.mechanism_registry import BUILTIN_MECHANISMS, MechanismRegistry
 from optrsi.models import OpenAICompatibleClient
 from optrsi.storage import Store
 
@@ -77,7 +77,13 @@ def main(argv=None):
             parser.error("Sample ID file contains duplicate or empty selection")
         if not test:
             parser.error("Sample ID file selected no tasks")
-    registry = MechanismRegistry.with_builtins()
+    if benchmark.name == "workbuddy_code":
+        registry = MechanismRegistry()
+        for mechanism in BUILTIN_MECHANISMS:
+            if (mechanism.dimension, mechanism.id) != ("loop", "direct"):
+                registry.register(mechanism)
+    else:
+        registry = MechanismRegistry.with_builtins()
     composer = OpenAICompatibleClient(
         model=composer_name, timeout=config["timeout"], retries=config["retries"],
     )
@@ -93,14 +99,14 @@ def main(argv=None):
         resources["executor_version"] = config["executor_version"]
     snapshot = AgentSnapshot("Answer the question concisely and accurately.", resources=resources)
 
-    runtime, tools = AgentRuntime, []
+    runtime = AgentRuntime
     if benchmark.name == "workbuddy_code":
-        from optrsi.benchmarks.workbuddy.code import runtime_components
-        runtime, tools = runtime_components()
+        from optrsi.benchmarks.workbuddy.composed import WorkBuddyComposedAgent
+        runtime = WorkBuddyComposedAgent
         snapshot.system_prompt = "Complete the requested changes in the task workspace."
 
     started = perf_counter()
-    with Store(config.get("db_path", "runs/optrsi.db"), tools=tools) as store:
+    with Store(config.get("db_path", "runs/optrsi.db")) as store:
         agent = runtime(
             make_client(config), snapshot, store=store, mechanism_registry=registry,
             config_for_sample=config_for_sample,
@@ -110,10 +116,24 @@ def main(argv=None):
         agent.parallel_workers = int(config["parallel_workers"])
         def record_prediction(row):
             print(json.dumps({"task_result": row}, ensure_ascii=False), file=sys.stderr, flush=True)
-            if row.get("error"):
-                raise RuntimeError(
-                    f"Task {row['sample_id']} failed ({row.get('error_category')}): {row['error']}"
-                )
+            session_id = row.get("session_id")
+            format_errors = row.get("format_errors", [])
+            if session_id and "format_errors" not in row:
+                format_errors = [
+                    {"seq": event.seq, "content": event.content}
+                    for event in store.session.read_events(session_id)
+                    if event.type == "format_error"
+                ]
+            print(json.dumps({
+                "task_diagnostics": {
+                    "sample_id": row["sample_id"],
+                    "session_id": session_id,
+                    "error": row.get("error"),
+                    "error_category": row.get("error_category"),
+                    "model_errors": row.get("errors", []),
+                    "format_errors": format_errors,
+                },
+            }, ensure_ascii=False), file=sys.stderr, flush=True)
 
         agent.on_prediction = record_prediction
         result = agent.evaluate(benchmark, test)

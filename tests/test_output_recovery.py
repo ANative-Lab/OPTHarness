@@ -100,9 +100,128 @@ def test_expansion_is_reserved_and_logged_before_http(tmp_path):
         assert exc.value.category=='budget' and len(payloads)==1
         assert state['requests']==1 and state['tokens']==42 and state['reserved_tokens']==0
         event=json.loads(db.conn.execute("SELECT payload FROM events WHERE kind='api_attempt'").fetchone()[0])
-        assert event['max_tokens']==32 and event['max_output_tokens']==128 and event['attempt_limit']==3
+        assert event['max_tokens']==32 and event['max_output_tokens']==128 and event['attempt_limit'] is None
         response=json.loads(db.conn.execute("SELECT payload FROM events WHERE kind='model_call'").fetchone()[0])
         assert response['response_details'][0]['finish_reason']=='length'
+
+
+@pytest.mark.parametrize('benchmark', ['searchqa', 'hotpotqa', 'gsm8k', 'math', 'workbuddy_code'])
+def test_native_harness_reaches_max_step_beyond_old_http_limit(tmp_path, benchmark):
+    cfg = load_config(overrides=dict(benchmark=benchmark, max_tokens=32,
+        worker_max_tokens=32, max_output_tokens=32, retries=2, recovery_passes=2))
+    mechanisms = dict(loop='react', planning='none', compaction='threshold_summary',
+        multi_agent='none', memory='none')
+    harness_config = HarnessConfig(mechanisms, max_step=12)
+    with gateway(lambda *_: reply(text='invalid action')) as (url, payloads), Storage(tmp_path/'steps.db') as db:
+        db.create('run', cfg)
+        state = dict(lock=threading.RLock(), requests=0, tokens=0,
+            reserved_tokens=0, reserved_cost=0., cost_usd=0.)
+        client = OpenAICompatibleClient(base_url=url, api_key='test', model='remote',
+            max_tokens=32, max_output_tokens=32, retries=2)
+        guarded = BudgetGuard(client, state, cfg, db, 'run', 'target')
+        with Store(storage=db) as store:
+            agent = AgentRuntime(guarded, store=store,
+                config_for_sample=lambda sample: harness_config)
+            _, row = agent.answer(Sample('task', 'question', ''))
+        assert row['termination_reason'] == 'max_step'
+        assert row['step_count'] == row['requests'] == len(payloads) == 12
+        events = [json.loads(r[0]) for r in db.conn.execute("SELECT payload FROM events WHERE kind='api_attempt'")]
+        assert [event['attempt'] for event in events] == list(range(1, 13))
+        assert all(event['attempt_limit'] is None for event in events)
+        assert db.read_checkpoint('run', 'budget_state')['requests'] == 12
+        assert not db.conn.execute("SELECT 1 FROM events WHERE kind='task_retry_exhausted'").fetchone()
+
+
+@pytest.mark.parametrize('history', ['checkpoint', 'progress'])
+def test_native_target_resumes_past_legacy_task_limit(tmp_path, history):
+    cfg = load_config(overrides=dict(max_tokens=32, worker_max_tokens=32, max_output_tokens=32))
+    task = dict(phase='rollout', sample_id='task')
+    checkpoint_name = 'task-attempts-' + fingerprint(task)
+    path = tmp_path/'resume.db'
+    with Storage(path) as db:
+        db.create('run', cfg)
+        if history == 'checkpoint':
+            db.checkpoint('run', checkpoint_name, dict(task, attempts=9, limit=9))
+        else:
+            db.event('run', 'progress', dict(task, requests=9, error='old failure'))
+        db.checkpoint('run', 'budget_state', dict(requests=9, tokens=90,
+            reserved_tokens=0, reserved_cost=0., cost_usd=0.))
+    with gateway(lambda *_: reply()) as (url, payloads), Storage(path) as db:
+        state = dict(db.read_checkpoint('run', 'budget_state'), lock=threading.RLock())
+        client = OpenAICompatibleClient(base_url=url, api_key='test', model='remote', max_tokens=32)
+        guarded = BudgetGuard(client, state, cfg, db, 'run', 'target')
+        with guarded.task_context(**task):
+            answer, usage = guarded.complete([dict(role='user', content='question')])
+        assert answer == '28672' and usage.requests == len(payloads) == 1
+        assert db.read_checkpoint('run', checkpoint_name) == dict(task, attempts=10, limit=None)
+        event = json.loads(db.conn.execute("SELECT payload FROM events WHERE kind='api_attempt'").fetchone()[0])
+        assert event['attempt'] == 10 and event['attempt_limit'] is None
+        assert db.read_checkpoint('run', 'budget_state')['requests'] == 10
+
+
+def test_native_target_keeps_per_call_retries(tmp_path, monkeypatch):
+    monkeypatch.setattr('optrsi.models.client.time.sleep', lambda _: None)
+    cfg = load_config(overrides=dict(max_tokens=32, worker_max_tokens=32,
+        max_output_tokens=32, retries=2, recovery_passes=0))
+    with gateway(lambda *_: (503, 'temporary', 'text/plain')) as (url, payloads), Storage(tmp_path/'retry.db') as db:
+        db.create('run', cfg)
+        state = dict(lock=threading.RLock(), requests=0, tokens=0,
+            reserved_tokens=0, reserved_cost=0., cost_usd=0.)
+        client = OpenAICompatibleClient(base_url=url, api_key='test', model='remote',
+            max_tokens=32, max_output_tokens=32, retries=2)
+        guarded = BudgetGuard(client, state, cfg, db, 'run', 'target')
+        with guarded.task_context('rollout', 'task'):
+            for call in range(2):
+                with pytest.raises(ModelError) as exc:
+                    guarded.complete([dict(role='user', content='question')])
+                assert exc.value.category == 'server'
+                assert exc.value.usage.requests == 3 and exc.value.usage.retries == 2
+                assert len(payloads) == (call + 1) * 3
+
+
+@pytest.mark.parametrize('role,external,limit', [
+    ('worker', None, 1), ('composer', None, 4),
+    ('mechanism', None, 3), ('target', 'claude_code', 2),
+    ('target', 'pi', 2),
+])
+def test_other_model_paths_keep_task_http_limits(tmp_path, role, external, limit):
+    cfg = load_config(overrides=dict(max_tokens=32, worker_max_tokens=32,
+        max_output_tokens=32, retries=0, recovery_passes=0,
+        out_harness=external, out_harness_options=dict(max_turns=2)))
+    with gateway(lambda *_: reply()) as (url, payloads), Storage(tmp_path/'roles.db') as db:
+        db.create('run', cfg)
+        state = dict(lock=threading.RLock(), requests=0, tokens=0,
+            reserved_tokens=0, reserved_cost=0., cost_usd=0.)
+        client = OpenAICompatibleClient(base_url=url, api_key='test', model='remote',
+            max_tokens=32, max_output_tokens=32, retries=0)
+        guarded = BudgetGuard(client, state, cfg, db, 'run', role)
+        with guarded.task_context('phase', 'task'):
+            for _ in range(limit):
+                guarded.complete([dict(role='user', content='question')])
+            with pytest.raises(ModelError) as exc:
+                guarded.complete([dict(role='user', content='question')])
+        assert exc.value.category == 'task_exhausted'
+        assert len(payloads) == state['requests'] == limit
+
+
+@pytest.mark.parametrize('budget', [
+    dict(max_api_requests=1), dict(max_total_tokens=1),
+    dict(max_cost_usd=0.000001, input_price_per_million=1, output_price_per_million=1),
+])
+def test_native_target_keeps_global_budgets_after_legacy_limit(tmp_path, budget):
+    cfg = load_config(overrides=dict(budget, max_tokens=32, worker_max_tokens=32, max_output_tokens=32))
+    task = dict(phase='rollout', sample_id='task')
+    with gateway(lambda *_: reply()) as (url, payloads), Storage(tmp_path/'global.db') as db:
+        db.create('run', cfg)
+        db.checkpoint('run', 'task-attempts-' + fingerprint(task), dict(task, attempts=9, limit=9))
+        state = dict(lock=threading.RLock(), requests=9, tokens=90,
+            reserved_tokens=0, reserved_cost=0., cost_usd=0.)
+        client = OpenAICompatibleClient(base_url=url, api_key='test', model='remote', max_tokens=32)
+        guarded = BudgetGuard(client, state, cfg, db, 'run', 'target')
+        with guarded.task_context(**task), pytest.raises(ModelError) as exc:
+            guarded.complete([dict(role='user', content='question')])
+        assert exc.value.category == 'budget'
+        assert len(payloads) == 0 and state['requests'] == 9
 
 
 def test_policy_is_explicit_and_legacy_protocol_does_not_change():

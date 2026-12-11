@@ -28,8 +28,7 @@ class PlanningMechanism:
         if not model_name:
             raise PlanningFailure("OPTRSI_PLAN_MODEL is not configured")
 
-        options = {} if context.auxiliary_timeout is None else {"timeout": context.auxiliary_timeout}
-        self._model = OpenAICompatibleClient(model=model_name, **options)
+        self._model = context.auxiliary_client(model_name, OpenAICompatibleClient)
         messages = [
             {"role": "system", "content": PLANNING_PROMPT},
             {"role": "user", "content": context.task.question},

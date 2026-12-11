@@ -15,6 +15,6 @@
   "max_tokens": 81920,
   "worker_max_tokens": 81920,
   "timeout": 300, 
-  "parallel_workers": 3,
+  "parallel_workers": 1,
   "target_model": "glm-5.2"
 }
