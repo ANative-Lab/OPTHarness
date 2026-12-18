@@ -2,18 +2,18 @@
 import json
 from fastapi.testclient import TestClient
 import pytest
-from optrsi.algorithms import get_algorithm
-from optrsi.agents import AgentRuntime
-from optrsi.core import AgentSnapshot, Sample
-from optrsi.experiments.optimization_budget import optimize_with_allowance
-from optrsi.experiments.runner import load_config, run_experiment
-from optrsi.models import Usage
-from optrsi.protocol import comparison_protocol, fingerprint
-from optrsi.storage import Storage
+from optharness.algorithms import get_algorithm
+from optharness.agents import AgentRuntime
+from optharness.core import AgentSnapshot, Sample
+from optharness.experiments.optimization_budget import optimize_with_allowance
+from optharness.experiments.runner import load_config, run_experiment
+from optharness.models import Usage
+from optharness.protocol import comparison_protocol, fingerprint
+from optharness.storage import Storage
 
 
 def test_comparison_conditions_reuse_and_full_scope(tmp_path, monkeypatch):
-    import optrsi.api.app as api
+    import optharness.api.app as api
     monkeypatch.setattr(api,'DB_PATH',str(tmp_path/'matrix.db'))
     client=TestClient(api.app)
     body=dict(mode='pilot',benchmark='gsm8k',algorithms=['gepa','opro','skillopt','evoprompt'],train_samples=16,dev_samples=12,test_samples=24,max_optimizer_calls=128,seed=17,optimizer_seed=17)
@@ -52,7 +52,7 @@ class Worker(Target):
 
 @pytest.mark.parametrize('name',['skillopt','gepa','opro','evoprompt'])
 def test_allowance_keeps_a_valid_snapshot_for_final_test(name):
-    from optrsi.benchmarks import get_benchmark
+    from optharness.benchmarks import get_benchmark
     algorithm=get_algorithm(name);algorithm.worker_model=Worker();algorithm.worker_usage=Usage()
     agent=AgentRuntime(Target(),AgentSnapshot('Original'))
     train=[Sample('t'+str(i),'question','answer') for i in range(4)]
@@ -88,8 +88,8 @@ def test_local_replay_does_not_repeat_successful_optimizer_calls(tmp_path):
 
 
 def test_checkpoint_pause_prevents_starting_another_http_attempt(tmp_path):
-    from optrsi.experiments.runner import BudgetGuard, ExperimentStopped
-    from optrsi.models import OpenAICompatibleClient
+    from optharness.experiments.runner import BudgetGuard, ExperimentStopped
+    from optharness.models import OpenAICompatibleClient
     import threading
     cfg=load_config(overrides={'model':'local-heuristic','stop_file':str(tmp_path/'pause.stop')})
     with Storage(str(tmp_path/'pause.db')) as db:
@@ -118,9 +118,9 @@ def test_pending_comparison_identity_includes_budget(tmp_path):
     ('triviaqa',(150,150,300),(64,64,128)),
 ])
 def test_reference_defaults_and_natural_language_draft(benchmark,full,pilot):
-    from optrsi.experiments.profiles import comparison_settings
-    from optrsi.protocol import standard_class
-    from optrsi.query import answer_query
+    from optharness.experiments.profiles import comparison_settings
+    from optharness.protocol import standard_class
+    from optharness.query import answer_query
     for mode,expected in [('full',full),('pilot',pilot)]:
         settings=comparison_settings(mode,benchmark)
         assert tuple(settings[k] for k in ('train_samples','dev_samples','test_samples'))==expected
@@ -135,8 +135,8 @@ def test_reference_defaults_and_natural_language_draft(benchmark,full,pilot):
 
 
 def test_reference_matrix_resolves_benchmark_defaults(monkeypatch):
-    import optrsi.experiments.runner as runner
-    from optrsi.experiments.profiles import comparison_settings
+    import optharness.experiments.runner as runner
+    from optharness.experiments.profiles import comparison_settings
     observed=[]
     monkeypatch.setattr(runner,'run_experiment',lambda config,storage=None:observed.append(config) or {})
     runner.run_matrix(dict(comparison_settings('full','gsm8k'),mode='full'),['gepa'],['gsm8k','searchqa'])

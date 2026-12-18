@@ -1,7 +1,7 @@
 /* Theme preferences are local UI state; no experiment settings or API writes. */
 'use strict';
 (() => {
-  const key='optrsi.theme.v1';
+  const key='optharness.theme.v1';
   const choices={
     ocean:{label:'深海蓝',background:'#101c2b',scheme:'dark'},
     graphite:{label:'石墨紫',background:'#211f2b',scheme:'dark'},

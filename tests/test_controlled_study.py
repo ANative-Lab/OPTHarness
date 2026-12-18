@@ -1,14 +1,14 @@
 import json
 import pytest
-from optrsi.agents import AgentRuntime
-from optrsi.algorithms import get_algorithm
-from optrsi.benchmarks import get_benchmark
-from optrsi.core import AgentSnapshot,Sample
-from optrsi.models import Usage
-from optrsi.protocol import comparison_protocol,fingerprint
-from optrsi.experiments.runner import load_config,run_experiment
-from optrsi.experiments.optimization_budget import optimize_with_allowance
-from optrsi.agents.memory import retrieve_memory,MEMORY_LIMITS,RETRIEVER_VERSION
+from optharness.agents import AgentRuntime
+from optharness.algorithms import get_algorithm
+from optharness.benchmarks import get_benchmark
+from optharness.core import AgentSnapshot,Sample
+from optharness.models import Usage
+from optharness.protocol import comparison_protocol,fingerprint
+from optharness.experiments.runner import load_config,run_experiment
+from optharness.experiments.optimization_budget import optimize_with_allowance
+from optharness.agents.memory import retrieve_memory,MEMORY_LIMITS,RETRIEVER_VERSION
 
 
 class Worker:
@@ -98,7 +98,7 @@ def test_memory_invalid_json_never_falls_back_to_invented_memories():
 
 
 def test_memory_json_normalization_preserves_content_and_rejects_other_invalid_syntax():
-    from optrsi.algorithms.controlled import memory_json
+    from optharness.algorithms.controlled import memory_json
     text='[{"content":"literal ,} and ,] and \\\"quote\\\"",},]'
     parsed,count=memory_json(text)
     assert count==2
@@ -167,7 +167,7 @@ def test_math_symbolic_final_answers(prediction,reference,score):
 
 @pytest.mark.parametrize('name',['gepa','skillopt','reasoningbank'])
 def test_full_runner_uses_selected_snapshot_and_records_zero_gain(monkeypatch,tmp_path,name):
-    from optrsi.experiments import runner
+    from optharness.experiments import runner
     class FixedTarget(Target):
         provider='test-remote'
         def complete(self,messages,**kwargs):return '6',Usage(requests=1)
@@ -201,7 +201,7 @@ def test_math_format_normalization_is_gold_independent_and_versioned(prediction,
 
 
 def test_legacy_math_measurements_are_flagged_without_rewriting_results():
-    from optrsi.storage import Storage
+    from optharness.storage import Storage
     legacy={'data_manifest':{'scoring_version':'math-verify-0.9.0-final-box-v1'}}
     assert Storage.measurement_warnings(legacy)
     current={'data_manifest':{'scoring_version':'math-verify-0.9.0-final-format-v3'}}

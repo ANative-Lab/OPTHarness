@@ -1,8 +1,8 @@
 """Official evidence rows must produce one equally weighted question per ID."""
 import pytest
-from optrsi.benchmarks.triviaqa_data import canonical_questions
-from optrsi.benchmarks import get_benchmark
-from optrsi.core import Sample
+from optharness.benchmarks.triviaqa_data import canonical_questions
+from optharness.benchmarks import get_benchmark
+from optharness.core import Sample
 
 
 def row(identity, question, value, aliases=None):

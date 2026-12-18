@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from optrsi.models import OpenAICompatibleClient, ModelError
-from optrsi.models.catalog import MODELS, MODEL_IDS
-from optrsi.experiments.runner import load_config, make_client, make_worker
-from optrsi.storage import Storage
+from optharness.models import OpenAICompatibleClient, ModelError
+from optharness.models.catalog import MODELS, MODEL_IDS
+from optharness.experiments.runner import load_config, make_client, make_worker
+from optharness.storage import Storage
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def test_target_and_worker_select_their_model_key(model, provider, icon, key_env
     assert not any(secret in json.dumps(cfg) for secret in credentials.values())
 
 
-@pytest.mark.parametrize('model,key_env', [(r[0], r[3]) for r in MODELS if r[3] != 'OPTRSI_API_KEY'])
+@pytest.mark.parametrize('model,key_env', [(r[0], r[3]) for r in MODELS if r[3] != 'OPTHARNESS_API_KEY'])
 def test_missing_family_key_does_not_send_domestic_key(model, key_env, monkeypatch, credentials):
     monkeypatch.delenv(key_env)
     client = OpenAICompatibleClient(model=model)
@@ -44,7 +44,7 @@ def test_missing_family_key_does_not_send_domestic_key(model, key_env, monkeypat
 
 
 def test_public_catalog_has_icons_and_no_secrets(credentials):
-    from optrsi.api.app import app, WEB_ROOT
+    from optharness.api.app import app, WEB_ROOT
     response = TestClient(app).get('/api/catalog')
     models = response.json()['models']
     assert {m['id'] for m in models} == MODEL_IDS
@@ -57,7 +57,7 @@ def test_public_catalog_has_icons_and_no_secrets(credentials):
 @pytest.mark.parametrize('model', sorted(MODEL_IDS))
 @pytest.mark.parametrize('benchmark', ['gsm8k', 'searchqa', 'hotpotqa', 'triviaqa', 'musique', 'math'])
 def test_comparison_persists_selected_model_for_all_algorithms(model, benchmark, tmp_path, monkeypatch, credentials):
-    import optrsi.api.app as api
+    import optharness.api.app as api
     monkeypatch.setattr(api, 'DB_PATH', str(tmp_path / 'models.db'))
     monkeypatch.setattr(api, 'native_manifest', lambda *args, **kw: {'optimizer_pool': 100, 'evaluation_count': 100})
     response = TestClient(api.app).post('/api/comparisons', json=dict(
@@ -79,11 +79,11 @@ def test_comparison_persists_selected_model_for_all_algorithms(model, benchmark,
 
 @pytest.mark.parametrize('model', ['local-heuristic', ' local-heuristic ', 'unknown-model'])
 def test_comparison_rejects_non_catalog_models(model):
-    from optrsi.api.app import app
+    from optharness.api.app import app
     assert TestClient(app).post('/api/comparisons', json={'model': model}).status_code == 422
 
 
 def test_env_loader_ignores_unrelated_working_directory(tmp_path):
-    (tmp_path / '.env').write_text('OPTRSI_UNRELATED_SENTINEL=wrong-project\n')
-    command = 'import os; import optrsi.models.client; assert "OPTRSI_UNRELATED_SENTINEL" not in os.environ'
+    (tmp_path / '.env').write_text('OPTHARNESS_UNRELATED_SENTINEL=wrong-project\n')
+    command = 'import os; import optharness.models.client; assert "OPTHARNESS_UNRELATED_SENTINEL" not in os.environ'
     subprocess.run([sys.executable, '-c', command], cwd=tmp_path, check=True)

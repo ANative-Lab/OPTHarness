@@ -5,11 +5,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from optrsi.core import AgentSnapshot, Sample
-from optrsi.models import OpenAICompatibleClient
-from optrsi.out_harness.pi import PiAgent, SDK_DIR
-from optrsi.experiments import run_experiment
-from optrsi.storage import Storage
+from optharness.core import AgentSnapshot, Sample
+from optharness.models import OpenAICompatibleClient
+from optharness.out_harness.pi import PiAgent, SDK_DIR
+from optharness.experiments import run_experiment
+from optharness.storage import Storage
 
 
 @pytest.mark.parametrize('tool_name,marker', [

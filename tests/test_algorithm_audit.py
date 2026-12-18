@@ -1,13 +1,13 @@
 """Regressions for the defects found by comparison with FlashRSI."""
 import json
 import pytest
-from optrsi.algorithms import get_algorithm, ALGORITHMS
-from optrsi.algorithms.catalog import GEPA
-from optrsi.core import AgentSnapshot, Sample, clone_snapshot
-from optrsi.models import Usage
-from optrsi.benchmarks import get_benchmark
-from optrsi.experiments.runner import load_config
-from optrsi.protocol import comparison_protocol, fingerprint
+from optharness.algorithms import get_algorithm, ALGORITHMS
+from optharness.algorithms.catalog import GEPA
+from optharness.core import AgentSnapshot, Sample, clone_snapshot
+from optharness.models import Usage
+from optharness.benchmarks import get_benchmark
+from optharness.experiments.runner import load_config
+from optharness.protocol import comparison_protocol, fingerprint
 
 
 class FitnessAgent:
@@ -50,7 +50,7 @@ def test_actual_feedback_and_history_never_contain_dev_questions_or_answers(name
 
 
 def test_gepa_frontier_is_per_task_not_only_aggregate():
-    from optrsi.algorithms.catalog import Member
+    from optharness.algorithms.catalog import Member
     members=[Member(None,{'score':sum(v)/len(v),'rows':[{'score':x} for x in v]}) for v in ([1,0],[0,1],[0,0],[1,.5])]
     assert GEPA.frontier(members)==[1,3]
 
@@ -80,7 +80,7 @@ def test_numeric_metric_is_numeric_accuracy_not_text_em():
 
 
 def test_legacy_adapter_and_protocol_can_be_replayed_without_version_mixing():
-    cfg=load_config(overrides={'evaluation_version':'optrsi-eval-v3'})
+    cfg=load_config(overrides={'evaluation_version':'optharness-eval-v3'})
     assert cfg['algorithm_adapter_version']=='independent-v0.2'
     assert get_algorithm('gepa',cfg['algorithm_adapter_version']).manifest()['version']=='independent-v0.2'
     current=load_config()
@@ -90,7 +90,7 @@ def test_legacy_adapter_and_protocol_can_be_replayed_without_version_mixing():
 
 
 def test_paired_test_diagnostics_reveal_regressions_without_selecting_on_test():
-    from optrsi.evaluation.comparison import compare_results
+    from optharness.evaluation.comparison import compare_results
     before={'rows':[{'sample_id':str(i),'score':s,'answer':str(s)} for i,s in enumerate([1,1,1,0])],'metrics':{'exact_match':.75}}
     after={'rows':[{'sample_id':str(i),'score':s,'answer':str(s)} for i,s in enumerate([0,0,1,1])],'metrics':{'exact_match':.5}}
     report=compare_results(before,after)
@@ -100,8 +100,8 @@ def test_paired_test_diagnostics_reveal_regressions_without_selecting_on_test():
 
 
 def test_secondary_metric_tampering_is_excluded_by_result_validation(tmp_path):
-    from optrsi.storage import Storage
-    from optrsi.experiments.runner import run_experiment
+    from optharness.storage import Storage
+    from optharness.experiments.runner import run_experiment
     config={'model':'local-heuristic','algorithm':'skillopt','benchmark':'searchqa','data_source':'fixture','train_samples':2,'dev_samples':2,'test_samples':2,'parallel_workers':1,'result_dir':str(tmp_path)}
     with Storage(tmp_path/'metrics.db') as db:
         result=run_experiment(config,db)
@@ -115,7 +115,7 @@ def test_secondary_metric_tampering_is_excluded_by_result_validation(tmp_path):
 
 def test_concurrent_new_database_migration_has_no_duplicate_columns(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
-    from optrsi.storage import Storage
+    from optharness.storage import Storage
     path=tmp_path/'concurrent.db'
     def open_database(_):
         with Storage(path) as db:
@@ -127,8 +127,8 @@ def test_concurrent_new_database_migration_has_no_duplicate_columns(tmp_path):
 
 @pytest.mark.parametrize('name',['skillopt','gepa','opro','evoprompt'])
 def test_corrected_algorithm_replays_proposals_and_successful_evaluations(tmp_path,name):
-    from optrsi.storage import Storage
-    from optrsi.experiments.recovery import CheckpointAgent,CheckpointWorker
+    from optharness.storage import Storage
+    from optharness.experiments.recovery import CheckpointAgent,CheckpointWorker
     calls=[];worker_calls=[]
     class Target:
         def complete(self,messages):
@@ -160,7 +160,7 @@ def test_corrected_algorithm_replays_proposals_and_successful_evaluations(tmp_pa
 
 
 def test_standard_full_comparison_profile_is_separate_from_historical_screen():
-    from optrsi.protocol import standard_class,FULL_PROFILES
+    from optharness.protocol import standard_class,FULL_PROFILES
     screen=load_config(overrides={'benchmark':'gsm8k','experiment_class':'full','mode':'full','data_source':'public'})
     comparison=load_config(overrides={**screen,'optimization_profile':'full-comparison-v1',**FULL_PROFILES['full-comparison-v1']})
     assert standard_class(screen)==standard_class(comparison)=='full'

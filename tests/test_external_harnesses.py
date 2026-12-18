@@ -9,14 +9,14 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'src'))
 import pytest
-from optrsi.core import AgentSnapshot, Sample
-from optrsi.models import OpenAICompatibleClient, ModelError, Usage
-from optrsi.out_harness.bridge import ModelBridge
-from optrsi.out_harness.protocols.anthropic import AnthropicProtocol
-from optrsi.out_harness.protocols.base import ProtocolError
-from optrsi.out_harness.claude_code import ClaudeCodeAgent
-from optrsi.experiments import run_experiment
-from optrsi.storage import Storage
+from optharness.core import AgentSnapshot, Sample
+from optharness.models import OpenAICompatibleClient, ModelError, Usage
+from optharness.out_harness.bridge import ModelBridge
+from optharness.out_harness.protocols.anthropic import AnthropicProtocol
+from optharness.out_harness.protocols.base import ProtocolError
+from optharness.out_harness.claude_code import ClaudeCodeAgent
+from optharness.experiments import run_experiment
+from optharness.storage import Storage
 
 
 def post(url, token, body):
@@ -131,13 +131,13 @@ def test_final_result_only_and_private_workspace(fake_sdk):
     assert opts.setting_sources == ['project'] and opts.permission_mode == 'dontAsk'
     assert opts.tools == ['Agent']
     assert set(opts.allowed_tools) == {
-        'Agent(benchmark-helper)', 'mcp__optrsi_skills__get_skill_info', 'mcp__optrsi_skills__get_skill',
+        'Agent(benchmark-helper)', 'mcp__optharness_skills__get_skill_info', 'mcp__optharness_skills__get_skill',
     }
     helper = opts.agents['benchmark-helper']
-    assert set(helper.tools) == {'mcp__optrsi_skills__get_skill_info', 'mcp__optrsi_skills__get_skill'}
+    assert set(helper.tools) == {'mcp__optharness_skills__get_skill_info', 'mcp__optharness_skills__get_skill'}
     assert helper.model == 'inherit' and helper.background is False
     assert opts.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] == '1'
-    assert set(t.name for t in opts.mcp_servers['optrsi_skills']['tools']) == {'get_skill_info', 'get_skill'}
+    assert set(t.name for t in opts.mcp_servers['optharness_skills']['tools']) == {'get_skill_info', 'get_skill'}
 
     async def incomplete(**kwargs):
         yield SimpleNamespace(content='partial answer')
@@ -148,10 +148,10 @@ def test_final_result_only_and_private_workspace(fake_sdk):
 
 @pytest.mark.parametrize('algorithm', ['skillopt', 'gepa', 'opro', 'evoprompt', 'reasoningbank'])
 def test_existing_algorithms_benchmarks_workers_and_ledger(tmp_path, fake_sdk, monkeypatch, algorithm):
-    from optrsi.harness.engine import HarnessEngine
+    from optharness.harness.engine import HarnessEngine
     monkeypatch.setattr(HarnessEngine, 'run', lambda *args: pytest.fail('Internal Harness must not execute'))
     if algorithm == 'reasoningbank':
-        from optrsi.models.client import LocalHeuristicModel
+        from optharness.models.client import LocalHeuristicModel
         original = LocalHeuristicModel.complete
         def structured_worker(self, messages, **kwargs):
             if 'Distill reusable reasoning memories' in str(messages):
@@ -194,8 +194,8 @@ def test_bridge_error_and_budget_are_not_scored(tmp_path, fake_sdk):
 
 
 def test_external_optimizer_resume_reuses_successful_predictions(tmp_path, fake_sdk):
-    from optrsi.experiments.recovery import CheckpointAgent
-    from optrsi.benchmarks import get_benchmark
+    from optharness.experiments.recovery import CheckpointAgent
+    from optharness.benchmarks import get_benchmark
     seen, module = fake_sdk
     original = module.query
     fail = [True]
@@ -227,8 +227,8 @@ def test_external_optimizer_resume_reuses_successful_predictions(tmp_path, fake_
 
 
 def test_external_protocol_identity_is_separate():
-    from optrsi.experiments import load_config
-    from optrsi.protocol import comparison_protocol, fingerprint
+    from optharness.experiments import load_config
+    from optharness.protocol import comparison_protocol, fingerprint
     internal = load_config(overrides={'model': 'local-heuristic'})
     external = load_config(overrides={**internal, 'out_harness': 'claude_code'})
     alternate = load_config(overrides={**external, 'out_harness_options': {'max_turns': 2}})
@@ -238,9 +238,9 @@ def test_external_protocol_identity_is_separate():
 
 
 @pytest.mark.parametrize('tool_name,arguments,marker', [
-    ('mcp__optrsi_skills__get_skill_info', {'skill_id': 'evidence-qa'}, 'supplied material'),
-    ('mcp__optrsi_skills__get_skill', {'skill_id': 'evidence-qa'}, 'Checking Evidence'),
-    ('mcp__optrsi_skills__get_skill', {'skill_id': 'math-verification'}, 'Checking a Solution'),
+    ('mcp__optharness_skills__get_skill_info', {'skill_id': 'evidence-qa'}, 'supplied material'),
+    ('mcp__optharness_skills__get_skill', {'skill_id': 'evidence-qa'}, 'Checking Evidence'),
+    ('mcp__optharness_skills__get_skill', {'skill_id': 'math-verification'}, 'Checking a Solution'),
     ('Agent', {'subagent_type': 'benchmark-helper', 'description': 'Check benchmark solution',
                'prompt': 'Independently verify the benchmark solution.'}, 'subagent-verified'),
 ])
@@ -282,7 +282,7 @@ def test_real_sdk_executes_tool_loop_through_project_client(tool_name, arguments
         assert len(seen) == row['requests'] == requests
         assert row['input_tokens'] == 10 * requests and row['output_tokens'] == 5 * requests
         assert any(m['role'] == 'tool' and marker in str(m['content']) for m in seen[-1]['messages'])
-        skill_tools = {'mcp__optrsi_skills__get_skill_info', 'mcp__optrsi_skills__get_skill'}
+        skill_tools = {'mcp__optharness_skills__get_skill_info', 'mcp__optharness_skills__get_skill'}
         assert {t['function']['name'] for t in seen[0]['tools']} == {'Agent', *skill_tools}
         if delegates:
             assert any(arguments['prompt'] in str(m.get('content')) for m in seen[1]['messages'])
@@ -298,7 +298,7 @@ def test_real_sdk_executes_tool_loop_through_project_client(tool_name, arguments
 
 def test_project_resources_copy_and_reader_errors(tmp_path, fake_sdk, monkeypatch):
     import asyncio
-    from optrsi.out_harness import resources
+    from optharness.out_harness import resources
     root = tmp_path / 'source'
     directory = root / 'example'
     directory.mkdir(parents=True)

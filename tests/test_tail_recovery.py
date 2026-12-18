@@ -4,9 +4,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from optrsi.experiments.runner import BudgetGuard, load_config
-from optrsi.models import ModelError, OpenAICompatibleClient
-from optrsi.storage import Storage
+from optharness.experiments.runner import BudgetGuard, load_config
+from optharness.models import ModelError, OpenAICompatibleClient
+from optharness.storage import Storage
 
 
 def guard(db, client, cfg, role='worker'):
@@ -25,7 +25,7 @@ def test_worker_http_limit_survives_restart_and_keeps_sample_phase_identity(tmp_
         def log_message(self,*args): pass
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    monkeypatch.setattr('optrsi.models.client.time.sleep',lambda _:None)
+    monkeypatch.setattr('optharness.models.client.time.sleep',lambda _:None)
     path=tmp_path/'tail.db'
     cfg=load_config(overrides=dict(retries=1,recovery_passes=1))
     def client():
@@ -86,9 +86,9 @@ def test_feedback_reports_tail_error_without_treating_it_as_success(tmp_path):
 
 
 def test_exhausted_task_is_not_automatically_requeued(tmp_path, monkeypatch):
-    import optrsi.api.app as api
-    monkeypatch.setenv('OPTRSI_EXPERIMENT_WORKERS','1')
-    monkeypatch.setenv('OPTRSI_CUSTOM_WORKERS','0')
+    import optharness.api.app as api
+    monkeypatch.setenv('OPTHARNESS_EXPERIMENT_WORKERS','1')
+    monkeypatch.setenv('OPTHARNESS_CUSTOM_WORKERS','0')
     path=tmp_path/'queue.db'
     with Storage(path) as db:
         db.create('run',dict(automatic_resume=True,experiment_class='pilot'))

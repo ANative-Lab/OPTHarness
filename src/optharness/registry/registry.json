@@ -1,0 +1,158 @@
+{
+  "general": {
+    "loop": {
+      "direct": {
+        "description": "The execution loop calls the model once and uses its response as the final answer.",
+        "suit": "Tasks that can be answered directly with the information already available."
+      },
+      "react": {
+        "description": "The model selects an Action each round and receives tool results as Observations. The loop continues until the model calls finish to give the final answer or reaches the execution limit.",
+        "suit": "Tasks that require tool queries or step-by-step problem solving guided by feedback."
+      }
+    },
+    "planning": {
+      "none": {
+        "description": "Skips plan generation at the start of the task.",
+        "suit": "Tasks with simple steps that require no advance planning."
+      },
+      "plan": {
+        "description": "Generates a numbered plan at the start of the task to guide execution.",
+        "suit": "Tasks with multiple steps that need to be put in order before execution."
+      }
+    },
+    "compaction": {
+      "threshold_summary": {
+        "description": "When the threshold is reached, summarizes about the first 80% of the content and retains the recent text verbatim.",
+        "suit": "Tasks that rely mainly on recent discussion of progress."
+      },
+      "summarize_middle": {
+        "description": "When the threshold is reached, summarizes about the middle 60% of the content and retains the beginning and end verbatim.",
+        "suit": "Tasks that need to retain both the initial requirements and recent discussion of progress."
+      }
+    },
+    "multi_agent": {
+      "none": {
+        "description": "A single agent completes the task.",
+        "suit": "Tasks with closely related steps best handled in sequence by the same agent."
+      },
+      "embedded_subagent": {
+        "description": "The main agent can call delegate_subagent during the ReAct loop. The subagent returns its result to the main agent when it finishes.",
+        "suit": "Tasks where a subproblem requiring separate handling emerges during execution."
+      },
+      "leader_parallel": {
+        "description": "The leader answers directly or assigns a batch of one to four subtasks to run in parallel, then combines their results.",
+        "suit": "Tasks that can be divided into independent subproblems and solved in parallel."
+      }
+    },
+    "memory": {
+      "none": {
+        "description": "Skips memory retrieval and the decision at the end of the task about whether to write to memory.",
+        "suit": "Tasks whose current input already contains the necessary context."
+      },
+      "memory": {
+        "description": "In the first round, retrieves memory entries based on their applicability conditions and adds them to the context. After answering, decides whether to save reusable lessons.",
+        "suit": "Tasks that need relevant lessons from memory."
+      }
+    }
+  },
+  "repository": {
+    "version": 3,
+    "defaults": {
+      "model": "openai_chat",
+      "execution": "react",
+      "planning": "none",
+      "memory": "notebook",
+      "context": "observation_window",
+      "tools": "repository",
+      "skill": "regression_first",
+      "verification": ["test_gate"],
+      "stopping": "verified",
+      "retry": "backoff"
+    },
+    "presets": {
+      "light": {"cost": "low", "use_when": "Short, fully specified change with an obvious edit path.", "mechanisms": {"execution": "react", "planning": "none", "tools": "repository", "skill": "repo_change", "verification": ["test_gate"], "stopping": "verified"}},
+      "contract": {"cost": "medium", "use_when": "Output, fields, types, ordering, or errors consumed by other code or files.", "mechanisms": {"execution": "react", "planning": "case_enumeration", "tools": "code_nav", "skill": "caller_first", "verification": ["test_gate", "caller_contract"], "stopping": "verified"}},
+      "security": {"cost": "medium", "use_when": "Path, URL, header, redirect, auth, injection, or permission boundaries.", "mechanisms": {"execution": "reflexion", "planning": "plan_solve", "tools": "code_nav_lint", "skill": "security_boundary", "verification": ["test_gate", "caller_contract"], "stopping": "verified"}},
+      "bugfix": {"cost": "medium", "use_when": "A reported incorrect behavior or crash that can be reproduced.", "mechanisms": {"execution": "self_debug", "planning": "localize_first", "tools": "code_nav_lint", "skill": "regression_first", "verification": ["reproduce_gate", "test_gate"], "stopping": "verified"}},
+      "feature": {"cost": "medium", "use_when": "New behavior or options added to existing code.", "mechanisms": {"execution": "reflexion", "planning": "self_planning", "tools": "code_nav", "skill": "contract_first", "verification": ["test_gate", "independent_tester"], "stopping": "verified"}},
+      "refactor": {"cost": "medium", "use_when": "Ports, refactors, or performance work that must preserve behavior.", "mechanisms": {"execution": "react", "planning": "localize_first", "tools": "code_nav_lint", "skill": "behavior_preserve", "verification": ["differential", "test_gate"], "stopping": "verified"}},
+      "hard_search": {"cost": "medium", "use_when": "Hard multi-module tasks with several plausible approaches.", "mechanisms": {"execution": "reflexion", "planning": "localize_first", "tools": "code_nav", "skill": "repo_change", "verification": ["test_gate", "spec_review"], "stopping": "verified"}}
+    },
+    "mechanisms": {
+      "model": {
+        "openai_chat": {"implementation": "openaiChat", "description": "Direct OpenAI-compatible API using the configured model.", "use_when": "A configured OpenAI-compatible endpoint is available.", "cost": "low"}
+      },
+      "execution": {
+        "react": {"implementation": "react", "description": "Alternate model actions and real tool observations.", "use_when": "The task benefits from repository inspection and interactive execution.", "cost": "medium", "source": "https://arxiv.org/abs/2210.03629"},
+        "reflexion": {"implementation": "reflexion", "description": "Reflect on repeated execution actions and observations.", "use_when": "An interactive task can benefit from diagnosing stagnation during execution.", "cost": "medium", "source": "https://arxiv.org/abs/2303.11366"},
+        "staged": {"implementation": "staged", "description": "Require locate, modify, and verify stage artifacts. Locate exposes read-only tools.", "use_when": "A change needs explicit localization before editing and a visible handoff between phases.", "cost": "medium", "source": "https://arxiv.org/abs/2407.01489"},
+        "best_of_n": {"implementation": "bestOfN", "description": "Run three independent React candidates from the base and retain the candidate with the most verification checks passed. Each candidate uses React directly without nested Reflexion or staged execution.", "use_when": "A task has several plausible implementations and the additional model and verifier calls are warranted.", "cost": "high", "conflicts": {"recompose": ["recompose_once"]}, "source": "https://arxiv.org/abs/2207.10397", "hidden": true},
+        "codeact": {"implementation": "codeAct", "description": "Execute Python snippets with the selected repository tool functions preloaded.", "use_when": "Multi-step inspection or edits that benefit from combining several operations in one action.", "cost": "medium", "source": "https://arxiv.org/abs/2402.01030", "requires": {"tools": ["repository", "code_nav", "code_nav_lint"]}},
+        "self_debug": {"implementation": "selfDebug", "description": "Explain a failing executor check line by line and propose the next edit within the current attempt.", "use_when": "A failing check whose cause is unclear from its output.", "cost": "low", "source": "https://arxiv.org/abs/2304.05128"},
+        "iterative": {"implementation": "iterative", "description": "Iterate with verification feedback like Claude Code: execute, verify, then repair with failure feedback.", "use_when": "Tasks benefit from multiple execute-verify-repair cycles like Claude Code's default behavior.", "cost": "medium", "requires": {"stopping": ["verified"]}, "conflicts": {"recompose": ["static", "recompose_once"]}}
+      },
+      "planning": {
+        "none": {"implementation": "noPlan", "description": "Start acting immediately.", "use_when": "The request has one obvious first action.", "cost": "low"},
+        "plan_solve": {"implementation": "planSolve", "description": "Generate and maintain a short plan and acceptance checklist.", "use_when": "Several requirements depend on one another.", "cost": "low", "source": "https://arxiv.org/abs/2305.04091"},
+        "localize_first": {"implementation": "localizeFirst", "description": "Locate candidate files, symbols, and line ranges before creating an execution plan.", "use_when": "The relevant implementation location is uncertain.", "cost": "medium", "source": "https://arxiv.org/abs/2404.05427"},
+        "case_enumeration": {"implementation": "caseEnumeration", "description": "Enumerate observable behavior cases with explicit edge-case kinds.", "use_when": "Correctness depends on several input or compatibility cases.", "cost": "medium", "source": "https://arxiv.org/abs/2401.08500"},
+        "adapt": {"implementation": "adapt", "description": "Decompose only the relevant plan step after a check fails during execution.", "use_when": "A short plan has independently checkable steps.", "cost": "medium", "source": "https://arxiv.org/abs/2311.05772"},
+        "self_planning": {"implementation": "selfPlanning", "description": "Extract three to six short intent points without enumerating cases.", "use_when": "Moderately sized changes that need an outline but not an enumerated case list.", "cost": "low", "source": "https://arxiv.org/abs/2303.06689"},
+        "clarify": {"implementation": "clarify", "description": "Identify plausible interpretations, locate repository evidence, and record the chosen reading.", "use_when": "The request leaves a rule, default, priority, ordering, or format open to more than one reading.", "cost": "medium", "source": "https://arxiv.org/abs/2310.10996"},
+        "spec_extract": {"implementation": "specExtract", "description": "Locate relevant functions and callers and write a behavior specification before editing.", "use_when": "Changes to functions or outputs that other code consumes.", "cost": "medium", "source": "https://arxiv.org/abs/2408.02232"}
+      },
+      "memory": {
+        "none": {"implementation": "noMemory", "description": "Keep conversation history without a separate notebook.", "use_when": "The task needs no persistent structured findings.", "cost": "low"},
+        "notebook": {"implementation": "notebook", "description": "Maintain keyed findings and decisions in task-local memory.", "use_when": "The task involves findings or commands worth retaining across steps.", "cost": "low"},
+        "reflection_log": {"implementation": "reflectionLog", "description": "Retain execution reflections separately and inject them into subsequent context.", "use_when": "A repair should retain explicit lessons from earlier feedback.", "cost": "low", "requires": {"execution": ["reflexion", "staged"]}}
+      },
+      "context": {
+        "full": {"implementation": "fullContext", "description": "Include all task messages and observations.", "use_when": "The task history is short and benefits from complete context.", "cost": "low"},
+        "observation_window": {"implementation": "observationWindow", "description": "Keep the last eight tool outputs verbatim and shorten older outputs while preserving full logs.", "use_when": "Tool output can accumulate during interactive repository work.", "cost": "low"},
+        "condense": {"implementation": "condense", "description": "After history exceeds about 60,000 characters, summarize earlier turns once and retain the last ten message pairs verbatim.", "use_when": "Long runs accumulate history beyond the active working set.", "cost": "low", "source": "https://arxiv.org/abs/2407.16741"},
+        "repo_map": {"implementation": "repoMap", "description": "Inject a bounded Python AST symbol map at the start of the task.", "use_when": "A Python repository has many files and symbol discovery is costly.", "cost": "low", "source": "https://aider.chat/docs/repomap.html"},
+        "retrieval": {"implementation": "retrieval", "description": "Retrieve the five most relevant function or code-block chunks using BM25 for each model turn.", "use_when": "A repository is large enough that current-step context needs targeted code evidence.", "cost": "medium", "source": "https://arxiv.org/abs/2303.12570"},
+        "paged_memory": {"implementation": "pagedMemory", "description": "Page old messages into a searchable archive when the active context exceeds about 48k tokens.", "use_when": "Long tasks with many tool observations.", "cost": "medium", "source": "https://arxiv.org/abs/2310.08560"}
+      },
+      "tools": {
+        "shell": {"implementation": "shellTools", "description": "Provide isolated shell execution.", "use_when": "The task is driven by a supplied script or command-line workflow.", "cost": "low"},
+        "repository": {"implementation": "repositoryTools", "description": "Add bounded reads, search, exact-match editing, and checked file creation to shell.", "use_when": "The task requires ordinary repository inspection and editing.", "cost": "medium", "source": "https://arxiv.org/abs/2405.15793"},
+        "code_nav": {"implementation": "codeNavTools", "description": "Add symbol definition, caller, and test navigation to repository tools.", "use_when": "Changes depend on public APIs, call sites, or existing tests.", "cost": "medium"},
+        "code_nav_lint": {"implementation": "codeNavLintTools", "description": "Add code navigation and atomically restore invalid Python edits after py_compile fails.", "use_when": "Python edits benefit from immediate syntax feedback and safe rollback.", "cost": "medium", "source": "https://arxiv.org/abs/2405.15793"}
+      },
+      "skill": {
+        "none": {"implementation": "noSkill", "description": "Use task instructions only.", "use_when": "The task already supplies a complete procedure.", "cost": "low", "files": []},
+        "repo_change": {"implementation": "repoChange", "description": "Inspect repository instructions and make a minimal complete change.", "use_when": "General repository work.", "cost": "low", "files": ["skills/repo_change.md"]},
+        "regression_first": {"implementation": "regressionFirst", "description": "Reproduce behavior through the existing entry point before making a focused fix.", "use_when": "A bug or regression report names observable behavior.", "cost": "low", "files": ["skills/repo_change.md", "skills/regression_first.md"]},
+        "contract_first": {"implementation": "contractFirst", "description": "Map requirements to observable cases and edge conditions.", "use_when": "A task specifies output or compatibility behavior.", "cost": "low", "files": ["skills/repo_change.md", "skills/contract_first.md"]},
+        "caller_first": {"implementation": "callerFirst", "description": "Use actual callers and tests to establish the public return shape and interface expectations.", "use_when": "A public interface, adapter, or returned value is changing.", "cost": "low", "files": ["skills/repo_change.md", "skills/caller_first.md"]},
+        "security_boundary": {"implementation": "securityBoundary", "description": "Validate normalized paths and protocol boundaries while preserving normal inputs.", "use_when": "Paths, URLs, headers, credentials, or untrusted input cross a boundary.", "cost": "low", "files": ["skills/repo_change.md", "skills/security_boundary.md"]},
+        "behavior_preserve": {"implementation": "behaviorPreserve", "description": "Record existing behavior and compare it after refactoring or optimization.", "use_when": "A task changes internals while preserving externally observable behavior.", "cost": "low", "files": ["skills/repo_change.md", "skills/behavior_preserve.md"]}
+      },
+      "verification": {
+        "diff_check": {"implementation": "diffCheck", "description": "Check whitespace and patch integrity.", "use_when": "Any task with a patch.", "cost": "low"},
+        "test_gate": {"implementation": "testGate", "description": "Execute registered checks once and associate each with covered requirements.", "use_when": "The task has runnable repository or targeted tests.", "cost": "medium"},
+        "caller_contract": {"implementation": "callerContract", "description": "Read cited evidence at the original revision and run the associated check command.", "use_when": "The contract can be grounded in unchanged callers, tests, or examples.", "cost": "medium"},
+        "reproduce_gate": {"implementation": "reproduceGate", "description": "Require the registered reproducer to fail on the base revision and pass on the candidate.", "use_when": "A bug has a concrete executable reproducer.", "cost": "medium"},
+        "generated_tests": {"implementation": "generatedTests", "description": "Generate a temporary boundary test script once and run it against each candidate patch.", "use_when": "The task specifies behavior not covered by existing tests.", "cost": "high", "hidden": true},
+        "critic": {"implementation": "critic", "description": "Ask a separate model call to assess each requirement against the complete diff.", "use_when": "A requirement needs a semantic review in addition to executable checks.", "cost": "medium", "hidden": true},
+        "differential": {"implementation": "differential", "description": "Run registered commands on the base and candidate, accepting only declared expected-output differences.", "use_when": "A refactor or optimization should preserve existing behavior.", "cost": "medium"},
+        "independent_tester": {"implementation": "independentTester", "description": "Generate tests from the request and public base interface, and validate them on base before scoring the candidate.", "use_when": "Observable behavior can be checked independently through an existing public interface.", "cost": "medium", "source": "https://arxiv.org/abs/2312.13010"},
+        "spec_review": {"implementation": "specReview", "description": "Review the complete diff against individual specification items using structured verdicts.", "use_when": "Requirements span several behaviors or need a structured review against a public contract.", "cost": "medium", "source": "https://arxiv.org/abs/2408.02232"}
+      },
+      "stopping": {
+        "natural": {"implementation": "naturalStop", "description": "Accept the first final response after the configured verification pass.", "use_when": "A lightweight run should finish after its selected verifier cycle.", "cost": "low"},
+        "verified": {"implementation": "verifiedStop", "description": "Require a recorded result from an executable check or evidence review. A failed check counts as evidence.", "use_when": "A code change must have a verification record.", "cost": "low", "requires": {"verification_any": ["test_gate", "caller_contract", "reproduce_gate", "generated_tests", "differential", "independent_tester", "spec_review"]}},
+        "cases_covered": {"implementation": "casesCoveredStop", "description": "Require each enumerated case ID to appear in a verification record.", "use_when": "Planning created an explicit acceptance case list.", "cost": "low", "requires": {"planning": ["case_enumeration"]}}
+      },
+      "retry": {
+        "none": {"implementation": "noRetry", "description": "Surface API failures immediately.", "use_when": "The endpoint is stable and immediate errors are desired.", "cost": "low", "hidden": true},
+        "backoff": {"implementation": "backoff", "description": "Retry transient requests up to three times on the same endpoint and model.", "use_when": "Transient provider failures are possible.", "cost": "low"}
+      },
+      "recompose": {
+        "static": {"implementation": "staticRecompose", "description": "Keep the initial composition for the repair attempt.", "use_when": "One configuration should be tested consistently.", "cost": "low", "hidden": true},
+        "recompose_once": {"implementation": "recomposeOnce", "description": "After first verification failure, ask the Composer to select repair components once while preserving verification.", "use_when": "A failed first pass gives concrete evidence for a different repair setup.", "cost": "medium", "hidden": true}
+      }
+    }
+  }
+}

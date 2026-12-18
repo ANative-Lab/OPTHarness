@@ -5,9 +5,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
-from optrsi.models import OpenAICompatibleClient, ModelError
-from optrsi.experiments.runner import load_config
-from optrsi.protocol import comparison_protocol, fingerprint
+from optharness.models import OpenAICompatibleClient, ModelError
+from optharness.experiments.runner import load_config
+from optharness.protocol import comparison_protocol, fingerprint
 
 
 @pytest.mark.parametrize('model,thinking', [
@@ -71,7 +71,7 @@ def test_nonrecoverable_response_stops_without_repeating_same_request(reply, sta
 
 
 def test_explicit_model_mode_is_saved_and_not_merged(tmp_path, monkeypatch):
-    import optrsi.api.app as api
+    import optharness.api.app as api
     monkeypatch.setattr(api, 'DB_PATH', str(tmp_path/'mode.db'))
     client = TestClient(api.app)
     body = dict(mode='pilot', benchmark='gsm8k', algorithms=['opro'],

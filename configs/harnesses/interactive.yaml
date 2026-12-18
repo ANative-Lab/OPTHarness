@@ -1,0 +1,11 @@
+schema: optharness/harness-v1
+mechanisms:
+  loop: react
+  planning: none
+  compaction: threshold_summary
+  multi_agent: none
+  memory: none
+max_step: 100
+max_tool_calls: 100
+max_context_token: 20000
+max_runtime: 1200.0

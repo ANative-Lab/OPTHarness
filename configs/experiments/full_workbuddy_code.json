@@ -1,0 +1,21 @@
+{
+  "benchmark": "workbuddy_code",
+  "algorithm": null,
+  "mode": "full",
+  "experiment_class": "full",
+  "data_source": "public",
+  "data_dir": "data/workbuddy_bench/code",
+  "train_samples": 0,
+  "dev_samples": 0,
+  "test_samples": 80,
+  "optimization_rounds": 0,
+  "seed": 42,
+  "composer_model": "glm-5.3-flash",
+  "composer_strategy": "repository-v1",
+  "temperature": 0,
+  "max_tokens": 81920,
+  "worker_max_tokens": 81920,
+  "timeout": 300, 
+  "parallel_workers": 1,
+  "target_model": "glm-5.2"
+}

@@ -1,230 +1,436 @@
 # OPTHarness
 
-面对具体任务，OPTHarness 能够自适应地组装各项机制，构建出最契合当前任务的 Harness。在运行过程中，它还会依据运行轨迹与结果，自动选择最优的 RSI 算法，以更新机制描述与相关组件（如 Skill、Memory 等），从而更好地应对后续任务。后端使用 Python、FastAPI 和 SQLite 管理实验、模型调用与结果；网页提供算法排行榜、实验监控、比较配置及实验分析。项目包含 GEPA、SkillOpt、ReasoningBank、OPRO、EvoPrompt 等算法，以及 GSM8K、SearchQA、HotpotQA、TriviaQA、MuSiQue 和 MATH 基准。
+**Build, evaluate, and share LLM agent harnesses as Python packages.**
 
-可以先安装依赖并启动网页，再配置在线模型和实验数据。查看网页、检查健康接口和运行下面的离线示例不需要 API Key；运行在线实验需要对应的模型权限，标准 Pilot / Full 实验还需要完整的基准数据及 manifest。
+A harness controls how an agent plans, uses tools, manages context, and checks its work. OPTHarness lets you describe a task and ask the Composer to choose those behaviors, or specify them yourself in YAML. Export the configuration as a Python wheel and use it with the model of your choice.
 
-## 环境要求
+For example, a math question might need just one model call. A bug fix might require the agent to locate a function, reproduce a failure, edit the code, and run regression tests. Both workflows use the same Python interface, `Harness.run()`.
 
-- 项目基础功能支持 Python 3.10 或更高版本，推荐使用 Python 3.12。WorkBuddy Code 还需要按下文准备专用的 Python 3.12 运行环境。
-- Linux、macOS 或 Windows 的 WSL2 环境。当前实验执行器依赖 Unix 的 `fcntl` 模块，不支持直接在原生 Windows Python 中运行；Windows 用户请在 WSL2 终端执行下文的 Bash 命令。
-- 使用 Git 克隆和贡献代码时需要安装 Git；下载源码压缩包后仅运行项目不需要 Git。
-- 运行仓库自带的静态网页不需要 Node.js。使用可选的 Vite 开发/构建流程时，需要满足实际安装的 Vite 版本要求；`web/package.json` 当前使用 `latest`，未固定前端依赖版本。
-- 调用在线模型需要可访问的兼容 OpenAI API 服务和对应 API Key。
-- 运行 WorkBuddy Code 需要 Docker Engine 和 Docker Compose v2，以及可访问的 Docker 服务。具体准备要求见 [WorkBuddy Code 环境](#workbuddy-code-环境)。
+[Quickstart](#quickstart) · [Use an existing wheel](#use-an-existing-wheel) · [Coding example](#coding-example) · [Model configuration](#model-configuration) · [Mechanism registry](#mechanism-registry) · [Project structure](#project-structure)
 
-## 获取代码与安装
+## Quickstart
 
-这是私有仓库，需要先接受协作邀请，并为 Git 配置有仓库访问权限的 GitHub 账号。然后克隆代码：
+Build a harness that answers a math question, then run it from Python. This example uses Python 3.12 and Bash on Linux, macOS, or WSL2. It requires no Docker, Node.js, or benchmark download.
 
-```bash
-git clone https://github.com/ANative-Lab/OPTRSI.git
-cd OPTRSI
-```
+### Install the CLI
 
-如果已经克隆，请直接进入自己的项目根目录，无需再次下载。创建虚拟环境并安装网页运行依赖：
+From the repository root, run these commands in one shell.
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e '.[web]'
+python -m pip install -e .
 ```
 
-`-e` 表示可编辑安装，修改 Python 源码后无需重新安装包，但运行中的服务需要重启。按实际用途添加可选依赖：
+### Configure the models
 
-| 用途 | 安装命令 |
+Choose an OpenAI-compatible Chat Completions endpoint and replace the example values with model IDs your provider supports. The **Composer model** selects the harness configuration. The **target model** answers the question. You can use the same model for both roles.
+
+```bash
+export OPTHARNESS_BASE_URL="https://api.example.com/v1"
+export OPTHARNESS_COMPOSER_MODEL="glm-5.3-flash"
+export OPTHARNESS_TARGET_MODEL="glm-5.3-flash"
+read -rsp "API key: " OPTHARNESS_API_KEY
+echo
+export OPTHARNESS_API_KEY
+```
+
+See [model configuration](#model-configuration) for provider-specific keys and `.env` support.
+
+<details>
+<summary>Try the example without an API key</summary>
+
+After installing the CLI, use the bundled [direct harness](configs/harnesses/direct.yaml) and a local test model. Skip the model setup and step 1, then continue with [step 2](#2-export-the-yaml-as-a-wheel). The local model recognizes a small set of example questions.
+
+```bash
+mkdir -p runs
+cp configs/harnesses/direct.yaml runs/math.yaml
+export OPTHARNESS_TARGET_MODEL=local-heuristic
+```
+
+</details>
+
+### 1. Generate YAML with Composer
+
+Give the Composer a task and choose where to save the configuration. Here, `--benchmark gsm8k` selects the task family for a single question.
+
+```bash
+optharness compose \
+  --task "What is 12 multiplied by 3? Return only the number." \
+  --benchmark gsm8k \
+  --composer-model "$OPTHARNESS_COMPOSER_MODEL" \
+  --output runs/math.yaml
+
+cat runs/math.yaml
+```
+
+Composer writes an editable configuration to `runs/math.yaml`. The question itself stays separate so you can reuse the harness for other tasks.
+
+<details>
+<summary>See an example of the generated YAML</summary>
+
+```yaml
+schema: optharness/harness-v1
+mechanisms:
+  loop: direct
+  planning: none
+  compaction: threshold_summary
+  multi_agent: none
+  memory: none
+max_step: 100
+max_tool_calls: 100
+max_context_token: 20000
+max_runtime: 1200.0
+```
+
+Your model may select different mechanisms. You can edit the file before export or write your own using the [example configurations](configs/harnesses/).
+
+</details>
+
+### 2. Export the YAML as a wheel
+
+Pass the YAML path to `--yaml`. **The name you choose with `--name` becomes the Python import name.**
+
+```bash
+optharness export \
+  --yaml runs/math.yaml \
+  --name math_harness \
+  --version 1.0.0 \
+  --output dist/sdk
+```
+
+The [Builder](src/optharness/builder/) checks the selected mechanisms against the registry. The [Exporter](src/optharness/exporter/) packages the validated configuration and runtime into `dist/sdk/math_harness-1.0.0-py3-none-any.whl`. Export runs locally without an LLM request.
+
+### 3. Install the wheel and run the harness
+
+```bash
+python -m pip install dist/sdk/math_harness-1.0.0-py3-none-any.whl
+```
+
+The installed package is called `math_harness`. Its `Harness` class takes a model ID and returns a runnable instance. The complete example is in [examples/run_math.py](examples/run_math.py).
+
+```python
+import os
+from math_harness import Harness
+
+# Create a runnable instance from the installed wheel.
+harness = Harness(model=os.environ["OPTHARNESS_TARGET_MODEL"])
+
+# Give that instance a task.
+result = harness.run("What is 12 multiplied by 3? Return only the number.")
+if result.error:
+    raise RuntimeError(result.error)
+
+print(result.answer)
+```
+
+Run the script from the repository root.
+
+```bash
+python examples/run_math.py
+```
+
+The expected answer is **36**. Call `harness.run()` again to try a different question. To compare models, create another instance with a different model ID and reuse the same wheel.
+
+## Use an existing wheel
+
+If someone sends you an exported wheel, you can use it in your own Python application without cloning OPTHarness or installing the CLI. The wheel includes the resolved configuration, selected mechanisms, registry entries, runtime, and model client. You can leave the original YAML and Git history on the build machine.
+
+For example, install the [WorkBuddy Code wheel](demo/harnesses/workbuddy_code_harness-1.0.0-py3-none-any.whl) from the directory where you saved it. Use Python 3.10 or later.
+
+```bash
+python -m pip install ./workbuddy_code_harness-1.0.0-py3-none-any.whl
+```
+
+Import the package and create an instance.
+
+```python
+from workbuddy_code_harness import Harness
+
+harness = Harness(model="glm-5.3-flash")
+```
+
+Creating the instance makes no model requests. **The runtime starts on the first call to `run()`.** For online models, set the [endpoint and API key](#model-configuration) in the application environment before that call.
+
+| Harness | How to run it | Runtime requirements |
+| --- | --- | --- |
+| General | `harness.run(task)` | Python and the wheel’s dependencies |
+| Repository | `harness.run(task, image="your-repo:latest")` | Node.js 22+, Docker, a local task image, and a model that supports tool calls |
+
+The WorkBuddy wheel is a repository harness. Its Docker image contains **the code you want the agent to edit**. With a suitable local image, continue in the same Python session.
+
+```python
+task = "Fix average([]) in stats.py so it returns 0. Add a regression test."
+result = harness.run(task, image="your-repo:latest")
+if result.error:
+    raise RuntimeError(result.error)
+
+print(result.answer)
+print(result.patch)
+```
+
+## Coding example
+
+This example builds a harness for a Python bug fix. The task is to make `average([])` return zero while preserving the result for nonempty lists. You can run it independently of the WorkBuddy dataset.
+
+Use the [CLI and model setup](#quickstart) above with Node.js 22+ and Docker. The `workbuddy_code` benchmark selects the repository runtime.
+
+```bash
+export TASK="Fix average([]) in stats.py so it returns 0. Preserve nonempty averages. Add a regression test and run python -m unittest."
+
+optharness compose \
+  --benchmark workbuddy_code \
+  --strategy repository-v1 \
+  --composer-model "$OPTHARNESS_COMPOSER_MODEL" \
+  --task "$TASK" \
+  --output runs/average.yaml
+
+optharness export \
+  --yaml runs/average.yaml \
+  --name average_harness \
+  --version 1.0.0 \
+  --output dist/sdk
+
+python -m pip install dist/sdk/average_harness-1.0.0-py3-none-any.whl
+```
+
+<details>
+<summary>Build the example Docker image for the task</summary>
+
+The repository SDK expects a local Docker image with a clean Git checkout and a commit at `/workspace`. This example creates a two-file repository inside the image. Run the command from the same shell.
+
+```bash
+docker build -t optharness-average:demo - <<'DOCKERFILE'
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends git
+WORKDIR /workspace
+RUN printf '%s\n' 'def average(values):' '    return sum(values) / len(values)' > stats.py
+RUN printf '%s\n' 'import unittest' 'from stats import average' '' \
+    'class AverageTests(unittest.TestCase):' \
+    '    def test_nonempty(self):' \
+    '        self.assertEqual(average([1, 2]), 1.5)' > test_stats.py
+RUN git init && git add . && git -c user.name=Demo -c user.email=demo@example.org commit -m baseline
+DOCKERFILE
+```
+
+For your own repository, include its test dependencies in the image. The SDK runs tools in a temporary container with networking disabled. The host sends model requests and collects the Git patch before removing the container.
+
+</details>
+
+### Run the coding harness
+
+Build the image above, then save the following as `run_average.py`. If you already have a suitable local image, substitute its name in the `image` argument.
+
+```python
+import os
+from pathlib import Path
+from average_harness import Harness
+
+harness = Harness(model=os.environ["OPTHARNESS_TARGET_MODEL"])
+task = (
+    "Fix average([]) in stats.py so it returns 0. Preserve nonempty averages. "
+    "Add a regression test and run python -m unittest."
+)
+result = harness.run(task, image="optharness-average:demo", difficulty="easy")
+if result.error:
+    raise RuntimeError(result.error)
+
+print(result.answer)
+print("Verification", result.details.get("verification"))
+print("Tool calls", result.tool_calls)
+print("Tokens", result.usage.input_tokens + result.usage.output_tokens)
+Path("changes.patch").write_bytes((result.patch or "").encode("utf-8"))
+```
+
+```bash
+python run_average.py
+cat changes.patch
+```
+
+Review the patch before applying it to a matching checkout. To run the existing WorkBuddy wheel against official tasks, see the [WorkBuddy Code demo](demo/README.md).
+
+## Model configuration
+
+The client appends `/chat/completions` to `OPTHARNESS_BASE_URL`. Set `OPTHARNESS_COMPOSER_MODEL` when generating YAML and `OPTHARNESS_TARGET_MODEL` when running the examples. You can skip the Composer setting when writing YAML by hand.
+
+In YAML, `model: openai_chat` selects the communication protocol. The `execution` field selects an agent strategy such as `self_debug`. Neither field fixes the LLM provider or model ID.
+
+The [model catalog](src/optharness/models/catalog.py) looks up keys by **exact model ID**. Set the corresponding variable for each model you use.
+
+| Model ID | Environment variable |
 | --- | --- |
-| 准备 Parquet 格式的基准数据 | `python -m pip install -e '.[data]'` |
-| MATH 数学等价评分 | `python -m pip install -e '.[math]'` |
-| 运行测试 | `python -m pip install -e '.[test]'` |
-| Claude Code 外部 Harness | `python -m pip install -e '.[claude]'` |
+| `claude-sonnet-5` | `OPTHARNESS_CLAUDE_API_KEY` |
+| `gemini-3.8-flash` | `OPTHARNESS_GEMINI_API_KEY` |
+| `gpt-6.1-sol` | `OPTHARNESS_CODEX_API_KEY` |
+| All other IDs, including the GLM example | `OPTHARNESS_API_KEY` |
 
-也可以一次安装网页、数据处理、MATH 和测试依赖：
+For local development, you can also put these values in a root-level `.env` file using [.env.example](.env.example) as a reference. Keep each assignment on its own line and put comments on separate lines. The editable CLI reads this file and gives existing environment variables priority. **The exported wheel reads process environment variables.** Export them in the application environment or pass `base_url` and `api_key` explicitly to the client.
+
+Keep credentials out of Git, task descriptions, YAML, and wheels. Model requests can include code and tool output. Use an endpoint authorized to process your repository.
+
+## Mechanism registry
+
+The [registry](src/optharness/registry/registry.json) maps a dimension and a mechanism ID to a definition. It has two sections.
+
+- **`general`** covers tasks such as question answering and math. Its five dimensions are `loop` (direct or ReAct), `planning`, `compaction`, `multi_agent` (single agent, delegation, or parallel work), and `memory`. Each entry describes what the mechanism does and when it fits.
+- **`repository`** covers coding tasks in a Docker workspace. It contains a version, defaults, presets, and mechanism definitions. Each preset supplies a starting combination. The available presets are `light`, `contract`, `security`, `bugfix`, `feature`, `refactor`, and `hard_search`.
+
+<details>
+<summary>Browse the repository mechanisms</summary>
+
+| Dimension | Public choices | What it controls |
+| --- | --- | --- |
+| Model | `openai_chat` | The model protocol. The application selects the model ID and credentials. |
+| Execution | `react`, `reflexion`, `staged`, `codeact`, `self_debug`, `iterative` | How the agent acts on observations and handles failed checks. |
+| Planning | `none`, `plan_solve`, `localize_first`, `case_enumeration`, `adapt`, `self_planning`, `clarify`, `spec_extract` | How the agent identifies relevant code, requirements, and edge cases. |
+| Memory | `none`, `notebook`, `reflection_log` | Which findings carry forward within a task. |
+| Context | `full`, `observation_window`, `condense`, `repo_map`, `retrieval`, `paged_memory` | Which history and repository information the model sees. |
+| Tools | `shell`, `repository`, `code_nav`, `code_nav_lint` | Which commands, editing operations, navigation tools, and syntax checks are available. |
+| Skill | `none`, `repo_change`, `regression_first`, `contract_first`, `caller_first`, `security_boundary`, `behavior_preserve` | Which task-specific instructions guide the agent. |
+| Verification | `diff_check`, `test_gate`, `caller_contract`, `reproduce_gate`, `differential`, `independent_tester`, `spec_review` | How the runtime evaluates a proposed change. |
+| Stopping | `natural`, `verified`, `cases_covered` | What evidence the agent needs before it can finish. |
+| Retry | `backoff` | How the client retries transient model failures. |
+
+</details>
+
+### How the registry guides selection
+
+The [Composer](src/optharness/composer/) selects a preset and can override up to three dimensions based on the task. Each repository entry describes when to use the mechanism and can declare dependencies or conflicts. For example, `repository.mechanisms.execution.iterative` includes the following fields.
+
+```json
+{
+  "implementation": "iterative",
+  "cost": "medium",
+  "requires": { "stopping": ["verified"] },
+  "conflicts": { "recompose": ["static", "recompose_once"] }
+}
+```
+
+The Builder checks these constraints before export. At runtime, `implementation` identifies the [component code](src/optharness/components/). Here, `iterative` allows up to three attempts and requires `verified` stopping. A failed check can count as evidence, so inspect the verification results before accepting a patch.
+
+## Project structure
+
+Start with [examples/run_math.py](examples/run_math.py) to call an installed wheel, [demo/scripts/runner.py](demo/scripts/runner.py) to see how WorkBuddy tasks run, or [src/optharness/cli/main.py](src/optharness/cli/main.py) to trace the `compose` and `export` commands.
+
+```text
+OPTHarness/
+├── configs/                  Reusable configuration files
+│   ├── harnesses/            Harness YAML files for the Builder and SDK
+│   └── experiments/          Benchmark, model, budget, and optimization settings
+├── demo/                     WorkBuddy Code evaluation using an exported wheel
+├── docs/                     Architecture, SDK, API, and evaluation guides
+├── examples/                 Small applications that use exported harnesses
+├── scripts/                  Dataset preparation and harness launch scripts
+├── src/optharness/           Python package and Node.js runtime (details below)
+├── tests/                    Automated tests for the Python package and integrations
+├── web/                      Experiment dashboard
+│   ├── assets/               Dashboard JavaScript, styles, and themes
+│   │   └── model-icons/      Model logos and their attribution
+│   ├── src/                  React entry point for Vite development
+│   └── index.html            Dashboard served by FastAPI
+├── dist/sdk/                 Generated wheels from optharness export
+├── runs/                     Local experiment databases, logs, and saved YAML
+├── tmp/                      Local scratch files
+├── .env.example              Model and API configuration template
+├── pyproject.toml            Package metadata, dependencies, and CLI entry point
+└── README.md                 Setup instructions and usage examples
+```
+
+Generated directories such as `dist/sdk/`, `runs/`, and `demo/results/` may be absent in a fresh clone. The trees omit virtual environments, caches, and Git metadata.
+
+<details>
+<summary>Inside src/optharness/ — composition, packaging, and execution</summary>
+
+```text
+src/optharness/
+├── cli/                      Command-line entry points
+├── registry/                 Mechanism definitions and lookup
+│   └── registry.json         IDs, presets, defaults, and compatibility rules
+├── composer/                 Selects mechanisms from task requirements
+├── builder/                  Validates YAML and resolves a build plan
+├── exporter/                 Packages a build plan as an installable wheel
+├── components/               Implementations of reusable mechanisms
+│   ├── context/              Selects, retrieves, or condenses context
+│   ├── execution/            Controls how the agent acts and revises its work
+│   ├── memory/               Tracks findings and reflections within a task
+│   ├── multi_agent/          Delegates work to subagents
+│   ├── planning/             Extracts requirements and plans changes
+│   ├── skills/               Instructions for repository tasks
+│   ├── stopping/             Decides when the agent can finish
+│   ├── tools/                Shell, file editing, and code navigation
+│   └── verification/         Checks patches against tests and requirements
+├── runtime/                  Assembles and runs configured harnesses
+│   ├── loops/                Python execution loops for general tasks
+│   └── node/                 Repository runtime, Docker bridge, and Node.js tests
+├── agents/                   Agent execution and memory integration
+├── models/                   Model clients, credentials, concurrency, and budgets
+├── skills/                   Built-in instructions for general tasks
+│   ├── evidence-qa/          Answering questions from supporting evidence
+│   └── math-verification/    Checking mathematical reasoning
+├── tools/                    Python tools for skills, memory, and delegation
+├── out_harness/              Adapters for external agents
+│   ├── pi_sdk/               Node.js bridge for Pi
+│   └── protocols/            OpenAI and Anthropic protocol adapters
+├── benchmarks/               Dataset loaders, task adapters, and scoring
+│   └── workbuddy/            WorkBuddy Code containers and official verification
+├── algorithms/               Optimization algorithms and their catalog
+├── experiments/              Experiment execution, checkpoints, and recovery
+├── evaluation/               Paired comparisons of baseline and optimized runs
+├── storage/                  Persistence for sessions, tools, memory, and results
+├── api/                      FastAPI routes for the dashboard and analysis
+├── harness/                  Compatibility imports for earlier package versions
+└── sdk.py                    Public Python API for loading YAML and exporting wheels
+```
+
+</details>
+
+<details>
+<summary>Inside demo/ — WorkBuddy Code tasks, runner, and results</summary>
+
+The [demo guide](demo/README.md) explains how to prepare the selected tasks and run the official verifier. The demo imports the installed wheel. The main platform's WorkBuddy integration lives in [src/optharness/benchmarks/workbuddy/](src/optharness/benchmarks/workbuddy/).
+
+```text
+demo/
+├── config.yaml               Task IDs, model, request settings, and concurrency
+├── harnesses/                Exported WorkBuddy wheel and matching YAML
+├── data/wb-bench-code-v1.0/  Local dataset subset prepared by scripts/prepare.py
+│   ├── shared/               Shared verifier resources
+│   └── tasks/                Task instructions, environments, and grading files
+├── scripts/
+│   ├── prepare.py            Copies selected tasks and updates dataset metadata
+│   ├── check_env.py          Checks the SDK, runtime dependencies, and task files
+│   ├── runner.py             Instantiates Harness, runs each task, and saves patches
+│   ├── evaluator.py          Applies patches and runs the official CompositeVerifier
+│   └── report.py             Summarizes scores, usage, timings, and failures
+├── results/<run_id>/         Generated reports and configuration for one run
+│   ├── report.md             Human-readable scores and test failures
+│   ├── summary.json          Aggregate metrics by difficulty
+│   ├── summary.csv           One row per task
+│   └── tasks/<task_id>/      Patch, trajectory, logs, and verification results
+│       └── trial/            Raw Harbor and verifier artifacts
+├── run.py                    CLI for single tasks, batches, and resumed runs
+├── run_wsl.sh                WSL launcher
+├── requirements.txt          Demo dependencies
+└── test_demo.py              Offline checks for task selection and retries
+```
+
+</details>
+
+## Documentation
+
+- [SDK reference](docs/SDK.md) — Load YAML directly and inspect execution results.
+- [Architecture](docs/ARCHITECTURE.md) — Explore the Composer, Builder, and runtime.
+- [Benchmarks](docs/BENCHMARKS.md) and [optimization algorithms](docs/ALGORITHMS.md) — Compare harnesses and evaluate changes.
+- [API reference](docs/API.md) — Integrate with the experiment service.
+
+## Contributing
+
+For a bug report, include a minimal task, the harness YAML, the expected behavior, and the actual result. Remove credentials and private repository content from logs before sharing them.
+
+For code changes, install the test dependencies and run the relevant checks from the repository root.
 
 ```bash
-python -m pip install -e '.[web,data,math,test]'
+python -m pip install -e '.[test]'
+python -m pytest -q
+node --test src/optharness/runtime/node/runtime.test.mjs
 ```
-
-若 Linux 提示无法创建虚拟环境或缺少 `ensurepip`，请先通过系统包管理器安装当前 Python 版本对应的 `venv` 支持，再重试。
-
-### WorkBuddy Code 环境
-
-WorkBuddy Code 在 Docker 任务容器中执行代码修改，并通过官方 `CompositeVerifier` 评分。内置组合 Harness、Claude Code 和 Pi 的 WorkBuddy 执行路径均使用任务容器。运行该基准前，需要完成以下准备。
-
-1. 安装 Docker Engine 和 Docker Compose v2。Linux 可通过 Docker 官方安装说明安装 Engine 和 Compose 插件，macOS、Windows / WSL2 可使用 Docker Desktop。WSL2 用户需要启用对应发行版的 Docker 集成，并在 WSL2 终端运行项目。安装入口见 [Docker 官方文档](https://docs.docker.com/get-started/get-docker/)。
-2. 启动 Docker 服务，并确保运行项目的用户有权访问它。在运行项目的同一终端执行以下检查，`docker info` 应能返回服务端信息。
-
-   ```bash
-   docker --version
-   docker compose version
-   docker info
-   ```
-
-3. 准备安装了 Harbor 和 WorkBuddy Bench 依赖的专用 Python 3.12 环境。当前适配器从运行 OPTRSI 的 Python 环境中查找 `share/workbuddy/bin/python`，内置组合 Harness 还会使用 `share/workbuddy/lib/python3.12/site-packages`。例如，主环境为 `.venv` 时，对应路径为 `.venv/share/workbuddy/bin/python`。该环境需要能够导入 `harbor.environments.docker.docker.DockerEnvironment` 和 `workbuddy_bench.judge.CompositeVerifier`。上游安装资料见 [Harbor](https://harborframework.com/docs) 和 [WorkBuddy Bench 数据集](https://huggingface.co/datasets/tencent/workbuddy-bench)。
-4. 将官方 Code 任务数据准备到 `data/workbuddy_bench/code/wb-bench-code-v1.0/tasks/`，保留每个任务的指令、环境配置和评分资源。当前加载器要求完整的 80 个任务，使用 Full / Public 配置。配置示例见 [full_workbuddy_code.json](configs/full_workbuddy_code.json)。
-
-仓库目前缺少 Harbor / WorkBuddy 专用环境的安装脚本与依赖版本声明，`pip install -e '.[web]'` 仅完成主项目及网页依赖安装。上述专用环境需要结合上游安装资料和适配器要求单独准备，完整安装流程仍待补齐。任务镜像由 Harbor 根据各任务的环境配置构建或启动，首次运行需要预留镜像下载与构建时间及磁盘空间。
-
-使用 Claude Code 执行时，还需安装上表中的 `.[claude]`。使用 Pi 执行时，需安装 Node.js 22.19.0 或更高版本，并安装 Pi SDK。相关命令见 [外部 Harness 接入与运行](docs/EXTERNAL_HARNESS.md)。
-
-## 配置模型服务
-
-```bash
-cp .env.example .env
-```
-
-如果已有 `.env`，请直接编辑，避免复制模板覆盖本地设置。默认模板使用 AOK 兼容接口，目标模型与优化模型均为 `glm-5.3-flash`，智能分析模型为 `qwen3.8-flash`。使用默认模型时至少配置：
-
-```dotenv
-OPTRSI_BASE_URL=https://aokapi.com/v1
-OPTRSI_API_KEY=替换为你自己的密钥
-OPTRSI_TARGET_MODEL=glm-5.3-flash
-OPTRSI_WORKER_MODEL=glm-5.3-flash
-```
-
-模型标识必须是服务商实际支持且账号有权访问的名称。当前模型目录按下表选择密钥；这些名称和密钥分组属于本项目的接口配置，不代表不同服务商的密钥可以通用：
-
-| 模型分组 | 密钥环境变量 |
-| --- | --- |
-| GLM、DeepSeek、Qwen、Kimi | `OPTRSI_API_KEY` |
-| Claude | `OPTRSI_CLAUDE_API_KEY` |
-| Gemini | `OPTRSI_GEMINI_API_KEY` |
-| GPT | `OPTRSI_CODEX_API_KEY` |
-
-这些模型默认共用 `OPTRSI_BASE_URL`，代码未提供按模型分组命名的独立地址环境变量。实验配置可通过 `base_url` 和 `worker_base_url` 分别覆盖目标模型和优化模型的地址。智能分析可单独使用 `OPTRSI_QUERY_API_KEY` 和 `OPTRSI_QUERY_BASE_URL`；未设置时复用默认 API 配置。
-
-不要提交真实的 `.env` 或将密钥写进配置文件、实验配置或代码。`.env.example` 中不含凭据。修改环境变量后需重启服务。模型服务不可达、密钥无效或账户额度不足时，网页仍可打开，但在线实验/分析请求会失败。
-
-项目会自动读取根目录的 `.env`，已有进程环境变量优先。
-
-| 模型环境变量 | 用途 |
-| --- | --- |
-| `OPTRSI_TARGET_MODEL` | 执行基准任务，生成供评分的回答。 |
-| `OPTRSI_WORKER_MODEL` | 供优化算法调用，例如根据实验反馈改进任务指令。 |
-| `OPTRSI_QUERY_MODEL` | 供网页的智能分析功能调用，回答有关实验结果的问题。 |
-| `OPTRSI_PLAN_MODEL` | 供内置 Harness 规划任务的执行步骤。 |
-| `OPTRSI_COMPACT_MODEL` | 供内置 Harness 压缩上下文。 |
-| `OPTRSI_COMPOSER_MODEL` | 供内置 Harness 组合执行机制。 |
-
-`OPTRSI_EXPERIMENT_WORKERS`、`OPTRSI_CUSTOM_WORKERS` 控制后台实验并发。请求超时和输出长度还受实验配置中的 `timeout`、`max_tokens`、`worker_max_tokens` 等字段控制，不应只依赖 `.env` 中的同名设置。详见 [.env.example](.env.example) 和 [API 说明](docs/API.md)。
-
-## 启动
-
-从项目根目录启动后端（它同时托管网页）：
-
-```bash
-source .venv/bin/activate
-optrsi web --host 127.0.0.1 --port 8773
-```
-
-浏览器访问 <http://127.0.0.1:8773>；健康检查地址为 <http://127.0.0.1:8773/api/health>，正常响应包含 `"ok": true`。按 `Ctrl+C` 停止服务。SQLite 数据库和新运行记录默认保存在 `runs/`，首次启动会自动创建数据库。健康检查成功说明服务已启动，不代表模型接口和实验数据已经可用。
-
-在远程服务器运行时，请通过编辑器端口转发或 SSH 转发在自己的浏览器访问。使用 WSL2 时可先尝试从 Windows 浏览器访问上述地址；如果未启用 localhost 转发，再配置端口转发。命令中显式指定了 `8773`；省略 `--port` 时，CLI 默认端口为 `8000`。
-
-### 无需密钥的离线检查
-
-以下命令列出已注册算法和基准：
-
-```bash
-optrsi algorithms list
-optrsi benchmarks list
-```
-
-还可以使用内置 fixture 和本地启发式模型运行一次流程检查，无需下载数据，也不会调用在线模型：
-
-```bash
-OPTRSI_TARGET_MODEL=local-heuristic OPTRSI_WORKER_MODEL=local-heuristic \
-  optrsi experiment run --algorithm skillopt --benchmark searchqa \
-  --mode pilot --data-source fixture
-```
-
-该示例会在 `runs/` 中生成记录，用于检查实验流程；结果不用于衡量真实模型或算法效果。
-
-### 可选的前端开发
-
-前端已经以静态文件形式包含在 `web/`，普通使用无需单独启动。可选的 Vite 开发服务器：
-
-```bash
-cd web
-npm install
-npm run dev
-```
-
-它会把 `/api` 请求代理至 `http://127.0.0.1:8773`，因此后端也需要保持运行。访问 Vite 在终端打印的开发地址；可在启动 Vite 前通过 `OPTRSI_DEV_API_URL` 指定后端地址。前端修改不需要使用 Vite 才能生效，仓库中的静态网页仍由 FastAPI 直接提供。
-
-## 数据与实验
-
-Claude Code 和 Pi 均可作为外部 Harness 参与对比实验。两者复用项目现有的实验配置、基准、算法和模型调用配置。安装与运行方式见[外部 Harness 接入与运行](docs/EXTERNAL_HARNESS.md)。
-
-**Git 克隆不包含实验数据。** 当前 `.gitignore` 排除了 `data/`，仓库中没有已跟踪的数据文件；不能把“源码已下载”视为“标准实验已经可以运行”。内置的小型 fixture 在 Python 源码中，可用于上面的离线检查。
-
-GSM8K、SearchQA、HotpotQA、TriviaQA、MuSiQue 和 MATH 的标准 Pilot / Full 实验需要各自的 Train 池、留出集和匹配的 manifest。各基准的默认目录如下。
-
-| 基准 | 默认数据目录 |
-| --- | --- |
-| GSM8K、SearchQA、HotpotQA | `data/native_v1/` |
-| TriviaQA | `data/native_v2/` |
-| MuSiQue、MATH | `data/native_extended_v1/` |
-| WorkBuddy Code | `data/workbuddy_bench/code/` |
-
-WorkBuddy Code 使用官方任务目录和 `CompositeVerifier`，当前配置执行完整的 80 个公开任务，Train / Dev 样本数及优化轮数均为 0。运行前请完成 [WorkBuddy Code 环境](#workbuddy-code-环境) 中的 Docker、专用 Python 环境和任务数据准备。
-
-现有数据准备入口及其前提：
-
-- `scripts/prepare_native_data.py`：GSM8K、SearchQA、HotpotQA 依赖已有的 `data/full_v3/<benchmark>.jsonl`，GSM8K 还依赖 `data/gsm8k_train.jsonl`。TriviaQA 分支引用的 `prepare_triviaqa_questions.py` 当前未包含在仓库中。因此，这个脚本目前不能从干净克隆完整重建四个原生基准。
-- `scripts/prepare_extended_data.py`：从 Hugging Face 下载 MuSiQue / MATH 数据，生成对应文件及 manifest；需要先安装 `.[data]`，MATH 评分另需 `.[math]`。可指定需要准备的基准：
-
-```bash
-python scripts/prepare_extended_data.py --benchmarks musique math
-```
-
-如需运行缺少准备材料的标准基准，请先向维护者获取匹配的数据与 manifest，或补齐数据准备流程。不要手工修改 manifest 来绕过校验。下载公开数据可能需要较长时间和网络访问。
-
-MuSiQue 使用公开 Dev 留出集，MATH 使用公开 Test，均不代表隐藏测试集。执行真实实验会产生外部模型费用，并受供应商速率、上下文和账户限制影响。数据就绪后，建议先用较小的 Pilot 配置检查模型连通性，再运行大规模实验。基准数据来源及评价限制见 [基准说明](docs/BENCHMARKS.md) 与 [限制](docs/LIMITATIONS.md)。
-
-## 目录
-
-- `src/optrsi/`：算法、Benchmark、模型客户端、内置 Harness 的组装与执行、外部 Harness 接入（Claude Code 和 Pi, 用作比较）、实验执行、存储和 HTTP API。
-- `web/`：网页 HTML、CSS、JavaScript 及可选 Vite 开发入口。
-- `configs/`：实验配置模板。
-- `data/`：本地下载或准备的基准数据，不随 Git 克隆提供。
-- `scripts/`：公开数据准备工具。
-- `tests/`：后端与网页/API 相关测试。
-- `docs/`：API、架构、算法、Benchmark 与限制说明。
-- `runs/`：运行时生成的 SQLite 数据库、日志和实验结果。
-
-## 测试与排障
-
-安装测试依赖后，在项目根目录运行：
-
-```bash
-python -m pytest
-```
-
-- `optrsi: command not found`：确认已激活 `.venv`，并在同一环境中执行过可编辑安装。
-- Windows 提示缺少 `fcntl`：改用 WSL2 中的 Python 环境。
-- 网页显示 API 未连接：确认后端进程已启动，并访问 `/api/health` 检查服务状态及端口。
-- 创建实验时提示数据缺失/清单校验失败：确认从项目根目录启动，并按“数据与实验”检查所需文件和准备材料；仅安装 Python 依赖不会生成数据。
-- 模型请求报认证或连接错误：核对 `.env` 中 API 地址、密钥、模型权限和账户额度，然后重启后端。
-- 修改 Python 源码后未生效：确认服务使用的是当前虚拟环境和本仓库的可编辑安装，然后重启服务。依赖声明变更后需重新安装相应依赖。
-- SQLite 被锁定：确认没有其他项目进程同时写入同一 `runs/optrsi.db`；可用 `OPTRSI_DB_PATH` 指向独立数据库文件。
-
-## 贡献代码
-
-接受仓库邀请且具有写入权限后，可以将修改推送到本仓库的独立分支，再发起 Pull Request：
-
-```bash
-git switch main
-git pull --ff-only origin main
-git switch -c your-name/describe-change
-# 编辑文件并完成相关检查后，只添加本次修改涉及的文件
-git add README.md
-git diff --cached
-git commit -m "docs: improve setup instructions"
-git push -u origin your-name/describe-change
-```
-
-以上是修改 README 的示例；修改其他文件时，请替换分支名、文件路径和提交说明。随后在 GitHub 中以 `main` 为目标分支创建 Pull Request，说明修改原因和验证结果，供维护者审阅合并。提交前检查暂存内容，避免包含真实密钥、本地数据和实验输出。
-
-算法与平台细节见 [架构](docs/ARCHITECTURE.md)、[算法说明](docs/ALGORITHMS.md) 和 [API](docs/API.md)。

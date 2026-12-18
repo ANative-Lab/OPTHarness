@@ -1,0 +1,7 @@
+schema: optharness/harness-v1
+mechanisms:
+  loop: direct
+  planning: none
+  compaction: threshold_summary
+  multi_agent: none
+  memory: none

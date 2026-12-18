@@ -4,14 +4,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from optrsi.models import OpenAICompatibleClient
-from optrsi.models.concurrency import RequestLimiter
-from optrsi.storage import Storage
+from optharness.models import OpenAICompatibleClient
+from optharness.models.concurrency import RequestLimiter
+from optharness.storage import Storage
 
 
 def test_all_clients_share_remote_limit_and_failures_release_slots(monkeypatch):
     gate = RequestLimiter(2)
-    monkeypatch.setattr('optrsi.models.concurrency.limiter', gate)
+    monkeypatch.setattr('optharness.models.concurrency.limiter', gate)
     class Handler(BaseHTTPRequestHandler):
         active = peak = calls = 0
         lock = threading.Lock()
@@ -48,10 +48,10 @@ def test_all_clients_share_remote_limit_and_failures_release_slots(monkeypatch):
 
 
 def test_four_queue_lanes_claim_distinct_jobs_and_skip_holds(tmp_path, monkeypatch):
-    import optrsi.api.app as api
+    import optharness.api.app as api
     path = str(tmp_path/'parallel.db')
-    monkeypatch.setenv('OPTRSI_EXPERIMENT_WORKERS', '4')
-    monkeypatch.setenv('OPTRSI_CUSTOM_WORKERS', '1')
+    monkeypatch.setenv('OPTHARNESS_EXPERIMENT_WORKERS', '4')
+    monkeypatch.setenv('OPTHARNESS_CUSTOM_WORKERS', '1')
     with Storage(path) as db:
         for index, mode in enumerate(['pilot','pilot','full','full','pilot']):
             db.create(str(index), dict(algorithm='opro', benchmark='gsm8k', model='remote',

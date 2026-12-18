@@ -2,12 +2,12 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
-from optrsi.models import ModelError, OpenAICompatibleClient, Usage
-from optrsi.storage import Storage
-from optrsi.experiments.runner import load_config, run_experiment
-from optrsi.experiments.recovery import CheckpointAgent, CheckpointWorker
-from optrsi.core import Sample, AgentSnapshot
-from optrsi.benchmarks import get_benchmark
+from optharness.models import ModelError, OpenAICompatibleClient, Usage
+from optharness.storage import Storage
+from optharness.experiments.runner import load_config, run_experiment
+from optharness.experiments.recovery import CheckpointAgent, CheckpointWorker
+from optharness.core import Sample, AgentSnapshot
+from optharness.benchmarks import get_benchmark
 
 
 def test_optimizer_resume_preserves_train_candidate_and_worker(tmp_path):
@@ -81,7 +81,7 @@ def test_http400_body_classification(body,expected_calls,should_succeed):
 
 
 def test_unlimited_budget_and_full_protocols():
-    from optrsi.protocol import standard_class,FULL_COUNTS
+    from optharness.protocol import standard_class,FULL_COUNTS
     cfg=load_config(overrides={'max_api_requests':None,'max_total_tokens':None})
     assert cfg['max_api_requests'] is None and cfg['thinking'] is None
     for benchmark in FULL_COUNTS:
@@ -90,7 +90,7 @@ def test_unlimited_budget_and_full_protocols():
 
 
 def test_matrix_continues_after_one_failure(monkeypatch):
-    import optrsi.experiments.runner as runner
+    import optharness.experiments.runner as runner
     def one(config,storage=None):
         if config['algorithm']=='gepa':raise RuntimeError('one provider failure')
         return {'algorithm':config['algorithm'],'status':'completed'}
@@ -162,7 +162,7 @@ def test_runtime_survives_restart_without_double_counting_or_idle_time(tmp_path)
     ('skillopt',[.9,.1]),('opro',[.9,.1]),
     ('gepa',[.9,.8,.1,.2]),('evoprompt',[.9,.8,.7,.1,.2,.3])])
 def test_optimizer_retains_best_candidate_after_a_worse_round(algorithm,scores):
-    from optrsi.algorithms import get_algorithm
+    from optharness.algorithms import get_algorithm
     class Agent:
         snapshot=AgentSnapshot('Answer','',0)
         usage=Usage()
@@ -180,7 +180,7 @@ def test_optimizer_retains_best_candidate_after_a_worse_round(algorithm,scores):
 
 
 def test_cancel_drains_and_persists_in_flight_answers_without_starting_queued_tasks():
-    from optrsi.agents import AgentRuntime
+    from optharness.agents import AgentRuntime
     barrier=threading.Barrier(4);called=[];saved=[]
     class Target:
         def complete(self,messages):

@@ -29,10 +29,10 @@ def request_json(url):
 def read_range(url, start=None, end=None):
     value = 'bytes=-65536' if start is None else f'bytes={start}-{end}'
     # Gateways cache partial redirects; identify the requested range in the URL.
-    request_url = url + ('&' if '?' in url else '?') + 'optrsi_range=' + value.replace('=', '').replace('-', '_')
+    request_url = url + ('&' if '?' in url else '?') + 'optharness_range=' + value.replace('=', '').replace('-', '_')
     for attempt in range(5):
         try:
-            request = urllib.request.Request(request_url, headers={'Range': value, 'User-Agent': 'OPTRSI/native-data'})
+            request = urllib.request.Request(request_url, headers={'Range': value, 'User-Agent': 'OPTHarness/native-data'})
             with urllib.request.urlopen(request, timeout=90) as response:
                 if response.status != 206:
                     raise RuntimeError('Dataset server must support HTTP Range')

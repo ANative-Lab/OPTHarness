@@ -11,7 +11,7 @@ const dateLabel = value => {
 };
 let currentView='dashboard', detailData=null, routeReady=false;
 let chatAbort=null, activeConversation=null;
-const HISTORY_KEY='optrsi.research.conversations.v1';
+const HISTORY_KEY='optharness.research.conversations.v1';
 let conversations=[];
 try {
   const stored=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]');
@@ -39,7 +39,7 @@ function switchView(name, update=true) {
   if(update&&name!=='detail')setURL(name==='dashboard'?{view:name,mode,benchmark:$('benchFilter').value,model:$('modelFilter').value,protocol:$('protocolFilter').value,algorithm:$('algoFilter').value,sort:$('sortFilter').value}:{view:name});
   if(name==='assistant')renderChat();
   if(changed)window.scrollTo(0,0);
-  document.title=`${({dashboard:mode==='full'?'Full Leaderboard':'Pilot Leaderboard',experiments:'实验记录',create:'新建比较',detail:'实验详情',assistant:'智能分析'})[name]} · OPTRSI`;
+  document.title=`${({dashboard:mode==='full'?'Full Leaderboard':'Pilot Leaderboard',experiments:'实验记录',create:'新建比较',detail:'实验详情',assistant:'智能分析'})[name]} · OPTHarness`;
 }
 
 function monitorComparator(a,b) {

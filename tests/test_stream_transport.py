@@ -7,9 +7,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from optrsi.models import OpenAICompatibleClient, ModelError
-from optrsi.storage import Storage
-from optrsi.experiments.runner import BudgetGuard, load_config
+from optharness.models import OpenAICompatibleClient, ModelError
+from optharness.storage import Storage
+from optharness.experiments.runner import BudgetGuard, load_config
 
 
 def event(data):
@@ -74,7 +74,7 @@ def test_never_scores_truncated_or_reasoning_only_streams(body,category):
 
 
 def test_disconnect_retries_whole_answer_without_concatenating_partial(monkeypatch):
-    monkeypatch.setattr('optrsi.models.client.time.sleep',lambda _:None)
+    monkeypatch.setattr('optharness.models.client.time.sleep',lambda _:None)
     with Endpoint(lambda h,n:reply(h,event({'choices':[{'delta':{'content':'WRONG'}}]}) if n==1 else complete_body('Paris'))) as endpoint:
         answer,u=endpoint.client(retries=1).complete([])
         assert answer=='Paris' and u.requests==2 and u.retries==1
@@ -82,7 +82,7 @@ def test_disconnect_retries_whole_answer_without_concatenating_partial(monkeypat
 
 
 def test_malformed_chunked_response_enters_bounded_network_retry(monkeypatch):
-    monkeypatch.setattr('optrsi.models.client.time.sleep',lambda _:None)
+    monkeypatch.setattr('optharness.models.client.time.sleep',lambda _:None)
     def respond(h,n):
         if n>1:return reply(h,complete_body('Paris'))
         h.send_response(200);h.send_header('Content-Type','application/json');h.send_header('Transfer-Encoding','chunked');h.end_headers()
@@ -119,7 +119,7 @@ def test_concurrent_feedback_matches_each_attempt_and_ignores_previous_session(t
 
 
 def test_request_ids_pair_every_retry_with_usage(tmp_path,monkeypatch):
-    monkeypatch.setattr('optrsi.models.client.time.sleep',lambda _:None)
+    monkeypatch.setattr('optharness.models.client.time.sleep',lambda _:None)
     with Endpoint(lambda h,n:reply(h,event({'choices':[{'delta':{'content':'partial'}}]}) if n==1 else complete_body('Paris'))) as endpoint,Storage(tmp_path/'ledger.db') as db:
         cfg=load_config(overrides={'retries':1});db.create('run',cfg);db.start('run')
         shared=dict(lock=threading.RLock(),requests=0,tokens=0,reserved_tokens=0,reserved_cost=0.,cost_usd=0.)

@@ -7,17 +7,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from optrsi.experiments.runner import BudgetGuard, load_config, make_client, make_worker
-from optrsi.experiments.recovery import CheckpointAgent
-from optrsi.agents import AgentRuntime
-from optrsi.benchmarks import get_benchmark
-from optrsi.core import AgentSnapshot, Sample
-from optrsi.harness.harness_config import HarnessConfig
-from optrsi.models import ModelError, OpenAICompatibleClient
-from optrsi.out_harness.claude_code import ClaudeCodeAgent
-from optrsi.out_harness.pi import PiAgent, SDK_DIR
-from optrsi.protocol import comparison_protocol, fingerprint
-from optrsi.storage import Storage, Store
+from optharness.experiments.runner import BudgetGuard, load_config, make_client, make_worker
+from optharness.experiments.recovery import CheckpointAgent
+from optharness.agents import AgentRuntime
+from optharness.benchmarks import get_benchmark
+from optharness.core import AgentSnapshot, Sample
+from optharness.harness.harness_config import HarnessConfig
+from optharness.models import ModelError, OpenAICompatibleClient
+from optharness.out_harness.claude_code import ClaudeCodeAgent
+from optharness.out_harness.pi import PiAgent, SDK_DIR
+from optharness.protocol import comparison_protocol, fingerprint
+from optharness.storage import Storage, Store
 
 
 @contextmanager
@@ -76,7 +76,7 @@ def test_ceiling_is_terminal_even_with_transient_retries_remaining():
 
 
 def test_transient_retry_does_not_consume_output_expansion_allowance(monkeypatch):
-    monkeypatch.setattr('optrsi.models.client.time.sleep',lambda _:None)
+    monkeypatch.setattr('optharness.models.client.time.sleep',lambda _:None)
     def respond(payload,n):
         if n==2:return 503,'temporary','text/plain'
         return reply('length','partial') if payload['max_tokens']<128 else reply()
@@ -160,7 +160,7 @@ def test_native_target_resumes_past_legacy_task_limit(tmp_path, history):
 
 
 def test_native_target_keeps_per_call_retries(tmp_path, monkeypatch):
-    monkeypatch.setattr('optrsi.models.client.time.sleep', lambda _: None)
+    monkeypatch.setattr('optharness.models.client.time.sleep', lambda _: None)
     cfg = load_config(overrides=dict(max_tokens=32, worker_max_tokens=32,
         max_output_tokens=32, retries=2, recovery_passes=0))
     with gateway(lambda *_: (503, 'temporary', 'text/plain')) as (url, payloads), Storage(tmp_path/'retry.db') as db:
@@ -225,7 +225,7 @@ def test_native_target_keeps_global_budgets_after_legacy_limit(tmp_path, budget)
 
 
 def test_policy_is_explicit_and_legacy_protocol_does_not_change():
-    old=load_config(overrides=dict(evaluation_version='optrsi-eval-v5',max_tokens=8192))
+    old=load_config(overrides=dict(evaluation_version='optharness-eval-v5',max_tokens=8192))
     assert old['max_output_tokens'] is None
     assert make_client(old).max_output_tokens is None
     key=fingerprint(comparison_protocol(old,{},{}))
@@ -302,7 +302,7 @@ def test_evaluation_scores_exhausted_sample_and_restores_it(tmp_path, harness, w
 
 
 def test_output_recovery_shares_configured_deadline(monkeypatch):
-    import optrsi.models.task_budget as budget_module
+    import optharness.models.task_budget as budget_module
 
     now = 100.0
     monkeypatch.setattr(budget_module, 'perf_counter', lambda: now)

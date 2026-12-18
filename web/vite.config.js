@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 const assets=fileURLToPath(new URL('./assets/',import.meta.url));
 export default defineConfig({
   plugins:[react(),{
-    name:'optrsi-workspace-scripts',
+    name:'optharness-workspace-scripts',
     generateBundle(){
       for(const name of readdirSync(assets).filter(name=>name.endsWith('.js')))
         this.emitFile({type:'asset',fileName:'assets/'+name,source:readFileSync(assets+name,'utf8')});
@@ -16,5 +16,5 @@ export default defineConfig({
         this.emitFile({type:'asset',fileName:'assets/model-icons/'+name,source:readFileSync(assets+'model-icons/'+name,'utf8')});
     },
   }],
-  server:{proxy:{'/api':process.env.OPTRSI_DEV_API_URL||'http://127.0.0.1:8773'}},
+  server:{proxy:{'/api':process.env.OPTHARNESS_DEV_API_URL||'http://127.0.0.1:8773'}},
 });

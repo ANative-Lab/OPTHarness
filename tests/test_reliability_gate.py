@@ -7,9 +7,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
-from optrsi.models import OpenAICompatibleClient, ModelError
-from optrsi.experiments.profiles import native_manifest
-from optrsi.storage import Storage
+from optharness.models import OpenAICompatibleClient, ModelError
+from optharness.experiments.profiles import native_manifest
+from optharness.storage import Storage
 
 
 def test_permanent_provider_error_is_preserved_and_not_retried():
@@ -68,7 +68,7 @@ def test_response_deadline_bounds_a_provider_sending_whitespace():
 
 
 def test_matching_checksums_do_not_validate_duplicate_task_ids(tmp_path, monkeypatch):
-    import optrsi.protocol as protocol
+    import optharness.protocol as protocol
     monkeypatch.setitem(protocol.FULL_COUNTS, 'gsm8k', 2)
     files = {}
     for filename, rows in [('gsm8k_train.jsonl', [dict(id='train', question='train', answer='1')]),
@@ -85,7 +85,7 @@ def test_matching_checksums_do_not_validate_duplicate_task_ids(tmp_path, monkeyp
 
 
 def test_reliability_hold_survives_expired_timestamp_and_is_visible(tmp_path, monkeypatch):
-    import optrsi.api.app as api
+    import optharness.api.app as api
     path = str(tmp_path / 'hold.db')
     cfg = dict(algorithm='opro', benchmark='searchqa', model='local-heuristic',
                worker_model='local-heuristic', data_source='fixture', experiment_class='custom')
@@ -112,12 +112,12 @@ def test_reliability_hold_survives_expired_timestamp_and_is_visible(tmp_path, mo
 
 
 def test_runner_validates_entire_native_pool_before_constructing_clients(tmp_path, monkeypatch):
-    import optrsi.experiments.runner as runner
+    import optharness.experiments.runner as runner
     def reject(*args, **kwargs):
         raise ValueError('invalid native pool')
     def unexpected_client(*args, **kwargs):
         pytest.fail('client construction must follow native dataset validation')
-    monkeypatch.setattr('optrsi.experiments.profiles.native_manifest', reject)
+    monkeypatch.setattr('optharness.experiments.profiles.native_manifest', reject)
     monkeypatch.setattr(runner, 'make_client', unexpected_client)
     cfg = dict(algorithm='opro', benchmark='gsm8k', mode='pilot', data_source='public',
                split_policy='upstream-train-holdout-v1', data_dir=str(tmp_path),

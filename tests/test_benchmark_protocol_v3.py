@@ -1,9 +1,9 @@
 import json
 import pytest
-from optrsi.benchmarks import get_benchmark
-from optrsi.core import Sample
-from optrsi.experiments.runner import load_config
-from optrsi.protocol import comparison_protocol, fingerprint
+from optharness.benchmarks import get_benchmark
+from optharness.core import Sample
+from optharness.experiments.runner import load_config
+from optharness.protocol import comparison_protocol, fingerprint
 
 
 @pytest.mark.parametrize('name,prediction,reference,expected', [
@@ -33,7 +33,7 @@ def test_aliases_and_empty_answers():
 
 
 def test_old_runs_keep_their_original_scorers_and_protocol_keys():
-    cfg=load_config(overrides={'evaluation_version':'optrsi-eval-v5'})
+    cfg=load_config(overrides={'evaluation_version':'optharness-eval-v5'})
     assert cfg['benchmark_scoring_version']=='benchmark-scoring-v2'
     assert cfg['algorithm_adapter_version']=='independent-v0.3'
     old=dict(cfg);old.pop('benchmark_scoring_version')
@@ -47,7 +47,7 @@ def test_old_runs_keep_their_original_scorers_and_protocol_keys():
 def test_context_restores_evidence_without_support_labels_or_answer_annotations(tmp_path,monkeypatch):
     import pyarrow as pa
     import pyarrow.parquet as pq
-    from optrsi.benchmarks import context
+    from optharness.benchmarks import context
     monkeypatch.chdir(tmp_path)
     data=tmp_path/'data';data.mkdir()
     manifest={'sources':[{'url':'unused','footer_sha256':'revision'}]}
