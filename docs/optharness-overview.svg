@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="820" viewBox="0 0 1260 820" role="img" aria-labelledby="title desc">
+<title id="title">OPTHarness components and RSI targets</title>
+<desc id="desc">Nine independent component families with example mechanisms. GEPA, OPRO and EvoPrompt edit the system prompt. ReasoningBank updates reasoning memory. SkillOpt edits skill instructions.</desc>
+<rect width="1260" height="820" fill="white"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="30" y="50" font-size="40" font-weight="700" text-anchor="start" fill="#123657">OPTHarness</text>
+<text x="306" y="49" font-size="32" font-weight="400" text-anchor="start" fill="#123657">Components and recursive self-improvement</text>
+<path d="M30 74H1230" stroke="#CADCE8" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="30" y="120" font-size="27" font-weight="700" text-anchor="start" fill="#14639E">Component families</text>
+<text x="315" y="119" font-size="22" font-weight="400" text-anchor="start" fill="#123657">Each family offers a choice of mechanisms.</text>
+<text x="976" y="120" font-size="27" font-weight="700" text-anchor="start" fill="#AC3835">RSI methods</text>
+<g>
+<rect x="30" y="145" width="286" height="185" rx="14" fill="#F4F9FD" stroke="#C6DCEB" stroke-width="1.5"/>
+<g transform="translate(49 162)">
+<path d="M5 3L24 14L5 25Z" stroke="#14639E" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="91" y="185" font-size="26" font-weight="700" text-anchor="start" fill="#123657">Execution</text>
+<path d="M50 204h246" stroke="#D4E3EE" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="50" y="235" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">react</text>
+<text x="50" y="270" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">codeact</text>
+<text x="50" y="305" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">self_debug</text>
+</g>
+<g>
+<rect x="332" y="145" width="286" height="185" rx="14" fill="#F4F9FD" stroke="#C6DCEB" stroke-width="1.5"/>
+<g transform="translate(351 162)">
+<path d="M2 3H26V25H2Z M7 9L12 14L7 19 M16 19H21" stroke="#14639E" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="393" y="185" font-size="26" font-weight="700" text-anchor="start" fill="#123657">Tools</text>
+<path d="M352 204h246" stroke="#D4E3EE" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="352" y="235" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">shell</text>
+<text x="352" y="270" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">repository</text>
+<text x="352" y="305" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">code_nav_lint</text>
+</g>
+<g>
+<rect x="634" y="145" width="286" height="185" rx="14" fill="#F4F9FD" stroke="#C6DCEB" stroke-width="1.5"/>
+<g transform="translate(653 162)">
+<path d="M2 8L14 2L26 8L14 14Z M2 14L14 20L26 14 M2 20L14 26L26 20" stroke="#14639E" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="695" y="185" font-size="26" font-weight="700" text-anchor="start" fill="#123657">Context</text>
+<path d="M654 204h246" stroke="#D4E3EE" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="654" y="235" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">repo_map</text>
+<text x="654" y="270" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">retrieval</text>
+<rect x="646" y="281" width="262" height="40" rx="8" fill="#FCE5DF" stroke="none" stroke-width="1.5"/>
+<text x="777" y="308" font-size="22" font-weight="700" text-anchor="middle" fill="#AC3835">System prompt</text>
+<path d="M912 301H945V238H978" stroke="#AC3835" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M908 301l13 -8v16Z" fill="#AC3835"/>
+<path d="M969 238V180H988" stroke="#AC3835" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="985" y="157" width="244" height="46" rx="10" fill="#AC3835" stroke="none" stroke-width="1.5"/>
+<text x="1107" y="188" font-size="23" font-weight="700" text-anchor="middle" fill="white">GEPA</text>
+<path d="M969 238V238H988" stroke="#AC3835" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="985" y="215" width="244" height="46" rx="10" fill="#AC3835" stroke="none" stroke-width="1.5"/>
+<text x="1107" y="246" font-size="23" font-weight="700" text-anchor="middle" fill="white">OPRO</text>
+<path d="M969 238V296H988" stroke="#AC3835" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="985" y="273" width="244" height="46" rx="10" fill="#AC3835" stroke="none" stroke-width="1.5"/>
+<text x="1107" y="304" font-size="23" font-weight="700" text-anchor="middle" fill="white">EvoPrompt</text>
+</g>
+<g>
+<rect x="30" y="346" width="286" height="185" rx="14" fill="#F4F9FD" stroke="#C6DCEB" stroke-width="1.5"/>
+<g transform="translate(49 363)">
+<path d="M2 6L5 9L10 3 M14 6H26 M2 18L5 21L10 15 M14 18H26" stroke="#14639E" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="91" y="386" font-size="26" font-weight="700" text-anchor="start" fill="#123657">Planning</text>
+<path d="M50 405h246" stroke="#D4E3EE" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="50" y="436" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">plan_solve</text>
+<text x="50" y="471" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">localize_first</text>
+<text x="50" y="506" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">spec_extract</text>
+</g>
+<g>
+<rect x="332" y="346" width="286" height="185" rx="14" fill="#F4F9FD" stroke="#C6DCEB" stroke-width="1.5"/>
+<g transform="translate(351 363)">
+<path d="M14 1L25 5V13Q24 21 14 27Q4 21 3 13V5Z M9 13L13 17L20 10" stroke="#14639E" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="393" y="386" font-size="26" font-weight="700" text-anchor="start" fill="#123657">Verification</text>
+<path d="M352 405h246" stroke="#D4E3EE" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="352" y="436" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">diff_check</text>
+<text x="352" y="471" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">test_gate</text>
+<text x="352" y="506" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">spec_review</text>
+</g>
+<g>
+<rect x="634" y="346" width="286" height="185" rx="14" fill="#F4F9FD" stroke="#C6DCEB" stroke-width="1.5"/>
+<g transform="translate(653 363)">
+<path d="M3 6C3 0 25 0 25 6S3 12 3 6V22C3 28 25 28 25 22V6 M3 14C3 20 25 20 25 14" stroke="#14639E" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="695" y="386" font-size="26" font-weight="700" text-anchor="start" fill="#123657">Memory</text>
+<path d="M654 405h246" stroke="#D4E3EE" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="654" y="436" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">notebook</text>
+<text x="654" y="471" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">reflection_log</text>
+<rect x="646" y="482" width="262" height="40" rx="8" fill="#FCE5DF" stroke="none" stroke-width="1.5"/>
+<text x="777" y="509" font-size="22" font-weight="700" text-anchor="middle" fill="#AC3835">Reasoning bank</text>
+<path d="M912 502H945V439H978" stroke="#AC3835" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M908 502l13 -8v16Z" fill="#AC3835"/>
+<path d="M969 439V439H988" stroke="#AC3835" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="985" y="416" width="244" height="46" rx="10" fill="#AC3835" stroke="none" stroke-width="1.5"/>
+<text x="1107" y="447" font-size="23" font-weight="700" text-anchor="middle" fill="white">ReasoningBank</text>
+</g>
+<g>
+<rect x="30" y="547" width="286" height="185" rx="14" fill="#F4F9FD" stroke="#C6DCEB" stroke-width="1.5"/>
+<g transform="translate(49 564)">
+<path d="M10 6A4 4 0 1 0 18 6A4 4 0 1 0 10 6 M2 22A4 4 0 1 0 10 22A4 4 0 1 0 2 22 M18 22A4 4 0 1 0 26 22A4 4 0 1 0 18 22 M14 10V14L6 18 M14 14L22 18" stroke="#14639E" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="91" y="587" font-size="26" font-weight="700" text-anchor="start" fill="#123657">Multi-agent</text>
+<path d="M50 606h246" stroke="#D4E3EE" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="50" y="637" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">embedded_subagent</text>
+<text x="50" y="672" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">leader_parallel</text>
+</g>
+<g>
+<rect x="332" y="547" width="286" height="185" rx="14" fill="#F4F9FD" stroke="#C6DCEB" stroke-width="1.5"/>
+<g transform="translate(351 564)">
+<path d="M9 2H19L26 9V19L19 26H9L2 19V9Z M10 10H18V18H10Z" stroke="#14639E" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="393" y="587" font-size="26" font-weight="700" text-anchor="start" fill="#123657">Stopping</text>
+<path d="M352 606h246" stroke="#D4E3EE" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="352" y="637" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">natural</text>
+<text x="352" y="672" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">verified</text>
+<text x="352" y="707" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">cases_covered</text>
+</g>
+<g>
+<rect x="634" y="547" width="286" height="185" rx="14" fill="#F4F9FD" stroke="#C6DCEB" stroke-width="1.5"/>
+<g transform="translate(653 564)">
+<path d="M4 2H18L25 9V26H4Z M18 2V9H25 M9 14H20 M9 20H17" stroke="#14639E" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="695" y="587" font-size="26" font-weight="700" text-anchor="start" fill="#123657">Skills</text>
+<path d="M654 606h246" stroke="#D4E3EE" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="654" y="637" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">regression_first</text>
+<text x="654" y="672" font-size="22" font-weight="400" text-anchor="start" fill="#34516B">contract_first</text>
+<rect x="646" y="683" width="262" height="40" rx="8" fill="#FCE5DF" stroke="none" stroke-width="1.5"/>
+<text x="777" y="710" font-size="22" font-weight="700" text-anchor="middle" fill="#AC3835">Skill instructions</text>
+<path d="M912 703H945V640H978" stroke="#AC3835" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M908 703l13 -8v16Z" fill="#AC3835"/>
+<path d="M969 640V640H988" stroke="#AC3835" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="985" y="617" width="244" height="46" rx="10" fill="#AC3835" stroke="none" stroke-width="1.5"/>
+<text x="1107" y="648" font-size="23" font-weight="700" text-anchor="middle" fill="white">SkillOpt</text>
+</g>
+<path d="M49 782H98" stroke="#AC3835" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M37 782l14 -8v16Z" fill="#AC3835"/>
+<text x="114" y="790" font-size="22" font-weight="400" text-anchor="start" fill="#123657">Each arrow points to the resource an RSI method edits. Component choices stay fixed.</text>
+</g></svg>
