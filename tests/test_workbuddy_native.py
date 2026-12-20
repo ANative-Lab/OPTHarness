@@ -116,7 +116,7 @@ def test_native_experiment(tmp_path, monkeypatch):
         db_path=str(tmp_path / "test.db"), result_dir=str(tmp_path))
     result = runner.run_experiment(settings)
     row, = result["optimized"]["rows"]
-    assert row["requests"] == 2 and row["composer_input_tokens"] == 10
+    assert row["requests"] == 2 and row["composer_input_tokens"] == 70
     assert row["native"]["verification"]["status"] == "passed"
     assert row["native"]["tool_budget"] == 40
     config = load_harness(tmp_path / row["harness_yaml"], REGISTRY)

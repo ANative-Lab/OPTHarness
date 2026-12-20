@@ -12,6 +12,7 @@ from optharness.runtime.harness_config import HarnessConfig, REQUIRED_DIMENSIONS
 from optharness.registry.mechanism_registry import MechanismRegistry
 from optharness.builder.manifest import validate_config
 from optharness.runtime import repository
+from .discussion import SPEC, STRATEGY as DISCUSSION, discuss
 
 
 COMPOSER_MAX_RETRIES = 3
@@ -141,8 +142,18 @@ def _parse_config(output: dict, registry: MechanismRegistry) -> HarnessConfig:
     return validate_config(output, registry)
 
 
+def uses_repository(strategy, benchmark):
+    return strategy == repository.STRATEGY or (
+        strategy == DISCUSSION and benchmark == "workbuddy_code"
+    )
+
+
 def compose(task: Sample, registry: MechanismRegistry, *, model=None,
-            strategy="preset-v1", decision=None) -> HarnessConfig | repository.RepositoryConfig:
+            strategy=DISCUSSION, decision=None) -> HarnessConfig | repository.RepositoryConfig:
+    """Compose a validated plan. Only the main agent may submit a configuration."""
+    if not isinstance(task.question, str) or not task.question.strip():
+        raise ComposerFailure("Composer requires a nonempty task")
+    repository_mode = uses_repository(strategy, registry.benchmark)
     catalog = [
         asdict(mechanism)
         for dimension in sorted(REQUIRED_DIMENSIONS)
@@ -150,21 +161,17 @@ def compose(task: Sample, registry: MechanismRegistry, *, model=None,
     ]
     payload = {"task": task.question, "registry": catalog}
     prompt = LEGACY_PROMPT if strategy == "legacy" else COMPOSER_PROMPT
-    if strategy == repository.STRATEGY:
+    if repository_mode:
         components = registry.repository_components()
         native = repository.catalog()
         prompt = native["prompt"]
         payload = {"task": task.question, "metadata": repository.public_metadata(task), "catalog": native["catalog"]}
-    elif strategy == "preset-v1":
+    elif strategy in ("preset-v1", DISCUSSION):
         payload["presets"] = _presets(catalog)
         if not payload["presets"]:
             raise ComposerFailure("No compatible preset in this registry")
     elif strategy != "legacy":
         raise ValueError(f"Unknown composer_strategy: {strategy}")
-    messages = [
-        {"role": "system", "content": prompt},
-        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-    ]
     if model is None:
         model_name = os.getenv("OPTHARNESS_COMPOSER_MODEL", "").strip()
         if not model_name:
@@ -174,15 +181,31 @@ def compose(task: Sample, registry: MechanismRegistry, *, model=None,
         except Exception as exc:
             raise ComposerFailure(f"Composer model initialization failed: {exc}") from exc
 
-    for attempt in range(1 + COMPOSER_MAX_RETRIES):
+    def complete(messages, stage):
         try:
             text, _ = model.complete(messages)
         except Exception as exc:
-            raise ComposerFailure(f"Composer model call failed: {exc}") from exc
+            raise ComposerFailure(f"Composer model call failed ({stage}): {exc}") from exc
+        if not isinstance(text, str) or not text.strip():
+            if stage == "main":
+                return ""
+            raise ComposerFailure(f"Empty Composer response ({stage})")
+        return text
+
+    if strategy == DISCUSSION:
+        discussion = discuss(payload, complete)
+        prompt = SPEC["main"] + "\n\n" + prompt
+        payload = {**payload, "role": "main", "discussion": discussion}
+    messages = [
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+    ]
+    for attempt in range(1 + COMPOSER_MAX_RETRIES):
+        text = complete(messages, "main")
 
         try:
             choice = json.loads(text, object_pairs_hook=_unique_fields)
-            if strategy == repository.STRATEGY:
+            if repository_mode:
                 mechanisms = repository.exchange({"action": "select", "choice": choice})
                 components.validate_ids(mechanisms)
                 config = repository.RepositoryConfig(mechanisms)
@@ -191,6 +214,8 @@ def compose(task: Sample, registry: MechanismRegistry, *, model=None,
                 config = _parse_config(output, registry)
             if decision is not None:
                 decision.update(choice)
+                if strategy == DISCUSSION:
+                    decision["discussion"] = discussion
             return config
         except (TypeError, ValueError) as exc:
             if attempt == COMPOSER_MAX_RETRIES:

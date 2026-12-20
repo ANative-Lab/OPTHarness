@@ -25,7 +25,9 @@ def parser():
  c.add_argument("--benchmark", choices=sorted(BENCHMARKS), required=True)
  c.add_argument("--output", type=Path, required=True)
  c.add_argument("--composer-model")
- c.add_argument("--strategy", choices=("preset-v1", "legacy", "repository-v1"))
+ c.add_argument("--strategy", choices=("discussion-v1", "preset-v1", "legacy", "repository-v1"),
+                default="discussion-v1", help="Default: three proposals, three reviews and one main decision")
+ c.add_argument("--show-discussion", action="store_true", help="Print design notes and final choice to stderr")
  e=sub.add_parser("experiment"); es=e.add_subparsers(dest="action"); r=es.add_parser("run"); r.add_argument("--config",default=None); r.add_argument("--algorithm",default=None); r.add_argument("--benchmark",default=None); r.add_argument("--mode",choices=["pilot","full"],default=None); r.add_argument("--data-source",choices=["fixture","public"],default=None); r.add_argument("--matrix",action="store_true"); es.add_parser("list"); s=es.add_parser("show"); s.add_argument("run_id"); st=es.add_parser("stop"); st.add_argument("run_id"); rs=es.add_parser("resume"); rs.add_argument("run_id")
  l=sub.add_parser("leaderboard"); l.add_argument("--benchmark",default=None); l.add_argument("--mode",choices=["pilot","full","custom"],default="pilot"); l.add_argument("--model",default=None); l.add_argument("--seed",type=int,default=None); l.add_argument("--sort",default="optimized_mean")
  x=sub.add_parser("results"); xs=x.add_subparsers(dest="action"); ex=xs.add_parser("export"); ex.add_argument("run_id"); ex.add_argument("--output",default=None); ex.add_argument("--format",choices=["json","csv","md"],default="json")
@@ -49,9 +51,11 @@ def main(argv=None):
   from optharness.composer import compose
   registry=MechanismRegistry.for_benchmark(args.benchmark)
   model=OpenAICompatibleClient(model=args.composer_model) if args.composer_model else None
-  strategy=args.strategy or ("repository-v1" if args.benchmark=="workbuddy_code" else "preset-v1")
-  config=compose(Sample("task",args.task,""),registry,model=model,strategy=strategy)
+  decision = {} if args.show_discussion else None
+  config=compose(Sample("task",args.task,""),registry,model=model,strategy=args.strategy,decision=decision)
   write_harness(args.output,config,registry)
+  if decision is not None:
+   print(json.dumps(decision,ensure_ascii=False,indent=2),file=sys.stderr)
   print(args.output)
   return 0
  if args.command=="algorithms":

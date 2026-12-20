@@ -69,6 +69,10 @@ export OPTHARNESS_TARGET_MODEL=local-heuristic
 
 ### 1. 生成 YAML
 
+默认策略 `discussion-v1` 让同一个 Composer 模型分别扮演四个角色。三位设计 Agent 独立分析任务、推荐组件、设计验证方案，再各自阅读并回应另外两位的提案。主 Agent 综合分歧，提交唯一的最终配置供校验。每个任务通常需要 **7 次模型调用**。最终配置校验失败时，仅主 Agent 重新选择。
+
+添加 `--show-discussion` 可在标准错误流查看提案、互评和最终选择。YAML 只包含通过校验的配置。如需单 Agent 选择，通用任务使用 `--strategy preset-v1`，WorkBuddy Code 使用 `--strategy repository-v1`。
+
 将任务交给 Composer，指定配置文件的保存位置。这里的 `--benchmark gsm8k` 用于选择单题所属的任务类型。
 
 ```bash
@@ -245,7 +249,7 @@ export TASK="Fix average([]) in stats.py so it returns 0. Preserve nonempty aver
 
 optharness compose \
   --benchmark workbuddy_code \
-  --strategy repository-v1 \
+  --strategy discussion-v1 \
   --composer-model "$OPTHARNESS_COMPOSER_MODEL" \
   --task "$TASK" \
   --output runs/average.yaml

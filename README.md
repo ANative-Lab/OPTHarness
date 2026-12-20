@@ -67,6 +67,10 @@ export OPTHARNESS_TARGET_MODEL=local-heuristic
 
 ### 1. Generate YAML with Composer
 
+The default `discussion-v1` strategy uses one Composer model in four roles. Three design agents independently analyze the task, recommend components and design verification. Each reviews the other two proposals. The main agent resolves disagreements and submits one configuration for validation. This normally takes **seven model calls per task**. Only the main agent retries an invalid selection.
+
+Add `--show-discussion` to print the proposals, reviews and final selection to stderr. The YAML contains only the validated configuration. For single-agent selection use `--strategy preset-v1` for general tasks or `--strategy repository-v1` for WorkBuddy Code.
+
 Give the Composer a task and choose where to save the configuration. Here, `--benchmark gsm8k` selects the task family for a single question.
 
 ```bash
@@ -243,7 +247,7 @@ export TASK="Fix average([]) in stats.py so it returns 0. Preserve nonempty aver
 
 optharness compose \
   --benchmark workbuddy_code \
-  --strategy repository-v1 \
+  --strategy discussion-v1 \
   --composer-model "$OPTHARNESS_COMPOSER_MODEL" \
   --task "$TASK" \
   --output runs/average.yaml

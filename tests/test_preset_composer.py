@@ -29,7 +29,7 @@ def test_workbuddy_filters_direct_and_retries_invalid_choice():
     choice = dict(CHOICE, overrides={"planning": {"value": "plan", "signal": 2}})
     model = Model(dict(CHOICE, preset="light"), choice)
     decision = {}
-    config = compose(TASK, registry, model=model, decision=decision)
+    config = compose(TASK, registry, model=model, strategy="preset-v1", decision=decision)
     assert "light" not in model.payload["presets"]
     assert decision == choice
     assert config.mechanisms["planning"] == "plan"
@@ -46,12 +46,12 @@ def test_workbuddy_filters_direct_and_retries_invalid_choice():
 ])
 def test_reject_invalid_selection(change):
     with pytest.raises(ComposerFailure, match="after correction"):
-        compose(TASK, MechanismRegistry.with_builtins(), model=Model(*[CHOICE | change] * 4))
+        compose(TASK, MechanismRegistry.with_builtins(), strategy="preset-v1", model=Model(*[CHOICE | change] * 4))
 
 
 def test_legacy_replays_full_config():
     registry = MechanismRegistry.with_builtins()
-    config = compose(TASK, registry, model=Model(CHOICE))
+    config = compose(TASK, registry, strategy="preset-v1", model=Model(CHOICE))
     model = Model({"mechanisms": config.mechanisms})
     assert compose(TASK, registry, model=model, strategy="legacy") == config
     assert "presets" not in model.payload

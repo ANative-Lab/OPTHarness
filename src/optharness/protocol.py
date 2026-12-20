@@ -52,7 +52,7 @@ def comparison_protocol(config, manifest, splits, *, saved_settings=None):
         keys+=('executor_version',)
     if config.get('composer_model'):
         keys+=('composer_model',)
-        if config.get('composer_strategy') in ('preset-v1', 'repository-v1'):
+        if config.get('composer_strategy') in ('discussion-v1', 'preset-v1', 'repository-v1'):
             keys+=('composer_strategy',)
     if config.get('repository_runtime_version'):
         keys+=('repository_runtime_version',)

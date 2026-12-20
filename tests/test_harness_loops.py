@@ -981,6 +981,9 @@ def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
 
         def complete(self, messages, **kwargs):
             payload = json.loads(messages[1]["content"])
+            if payload.get("phase"):
+                return payload["role"] + " advice", Usage(requests=1)
+            assert len(payload["discussion"]["reviews"]) == 3
             selections.append(payload["task"])
             if len(selections) == 2:
                 raise ModelError("sample cannot be composed", "response")
@@ -1049,7 +1052,7 @@ def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
         result = runner.run_experiment(settings, storage, "adaptive")
 
     assert result["evaluation_protocol"]["settings"]["composer_model"] == "composer-test"
-    assert result["evaluation_protocol"]["settings"]["composer_strategy"] == "preset-v1"
+    assert result["evaluation_protocol"]["settings"]["composer_strategy"] == "discussion-v1"
     rows = result["optimized"]["rows"]
     assert len(selections) == len(set(selections)) == len(rows)
     assert len(target.calls) == len(rows) + 1

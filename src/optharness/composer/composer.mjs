@@ -84,7 +84,32 @@ function correctionMessage(choice, error) {
   ].join('\n\n');
 }
 
-export async function selectComponents({ taskDir, provider, output, office = false, web = false, complete = openaiChat }) {
+async function discuss(spec, payload, provider, complete) {
+  const discussion = {};
+  for (const phase of ['proposal', 'review']) {
+    const notes = {};
+    for (const [role, focus] of Object.entries(spec.roles)) {
+      const messages = [
+        { role: 'system', content: [spec.common, 'Role: ' + role + '.', focus, spec[phase]].join(' ') },
+        { role: 'user', content: JSON.stringify({ ...payload, role, phase, ...discussion }) },
+      ];
+      const response = await complete({ provider, messages, retry: retries.backoff });
+      const note = response.message?.content;
+      if (typeof note !== 'string' || !note.trim()) {
+        throw new Error('Empty Composer response (' + phase + '/' + role + ')');
+      }
+      notes[role] = note.trim().slice(0, spec.max_note_chars);
+    }
+    discussion[phase + 's'] = notes;
+  }
+  return discussion;
+}
+
+export async function selectComponents({ taskDir, provider, output, office = false, web = false,
+  complete = openaiChat, strategy = 'discussion-v1' }) {
+  if (!['discussion-v1', 'repository-v1'].includes(strategy)) throw new Error('Unknown Composer strategy');
+  const spec = strategy === 'discussion-v1'
+    ? JSON.parse(readFileSync(new URL('./discussion.json', import.meta.url), 'utf8')) : null;
   const payload = taskPayload(taskDir);
   const systemPrompt = web
     ? prompt.replace('coding harness for one repository task', 'harness for one front-end Web task')
@@ -97,7 +122,7 @@ export async function selectComponents({ taskDir, provider, output, office = fal
     : prompt;
   if (office) delete payload.catalog.mechanisms.execution.iterative;
   const fingerprint = createHash('sha256').update(JSON.stringify({
-    prompt: systemPrompt, payload, registry, model: provider.model,
+    prompt: systemPrompt, payload, registry, model: provider.model, ...(spec ? { strategy, spec } : {}),
   })).digest('hex');
   if (existsSync(output)) {
     const saved = JSON.parse(readFileSync(output, 'utf8'));
@@ -107,7 +132,11 @@ export async function selectComponents({ taskDir, provider, output, office = fal
   }
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(join(dirname(output), 'composer-input.json'), JSON.stringify(payload, null, 2), 'utf8');
-  const messages = [{ role: 'system', content: systemPrompt }, { role: 'user', content: JSON.stringify(payload) }];
+  const discussion = spec ? await discuss(spec, payload, provider, complete) : null;
+  const messages = [
+    { role: 'system', content: spec ? spec.main + '\n\n' + systemPrompt : systemPrompt },
+    { role: 'user', content: JSON.stringify(spec ? { ...payload, role: 'main', discussion } : payload) },
+  ];
   for (let attempt = 0; attempt < 3; attempt++) {
     const response = await complete({ provider, messages, retry: retries.backoff });
     writeFileSync(join(dirname(output), `composer-response-${attempt + 1}.json`),
@@ -119,7 +148,8 @@ export async function selectComponents({ taskDir, provider, output, office = fal
         throw new Error('Choose an execution mechanism from the supplied Office catalog');
       }
       const result = { fingerprint, model: provider.model, reportedModel: response.model,
-        ...config, mechanisms: resolved.mechanisms, overrideSignals: resolved.overrideSignals };
+        ...config, mechanisms: resolved.mechanisms, overrideSignals: resolved.overrideSignals,
+        ...(spec ? { discussion } : {}) };
       writeFileSync(output + '.tmp', JSON.stringify(result, null, 2), 'utf8');
       renameSync(output + '.tmp', output);
       return result;

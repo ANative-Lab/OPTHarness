@@ -14,7 +14,7 @@ from optharness.benchmarks import get_benchmark
 from optharness.benchmarks.context import hydrate_contexts
 from optharness.core import AgentSnapshot
 from optharness.experiments.runner import load_config, make_client
-from optharness.harness.composer import compose
+from optharness.composer import DISCUSSION, compose, uses_repository
 from optharness.harness.mechanism_registry import MechanismRegistry
 from optharness.models import OpenAICompatibleClient
 from optharness.storage import Store
@@ -78,7 +78,7 @@ def main(argv=None):
         if not test:
             parser.error("Sample ID file selected no tasks")
     registry = MechanismRegistry.for_benchmark(benchmark.name)
-    strategy = config.get("composer_strategy", "repository-v1" if benchmark.name == "workbuddy_code" else "preset-v1")
+    strategy = config.get("composer_strategy", DISCUSSION)
     composer = OpenAICompatibleClient(
         model=composer_name, timeout=config["timeout"], retries=config["retries"],
     )
@@ -100,7 +100,7 @@ def main(argv=None):
     if benchmark.name == "workbuddy_code":
         from optharness.benchmarks.workbuddy.composed import WorkBuddyComposedAgent
         from optharness.benchmarks.workbuddy.native import NativeAgent
-        runtime = NativeAgent if strategy == "repository-v1" else WorkBuddyComposedAgent
+        runtime = NativeAgent if uses_repository(strategy, benchmark.name) else WorkBuddyComposedAgent
         snapshot.system_prompt = "Complete the requested changes in the task workspace."
 
     started = perf_counter()
@@ -140,6 +140,7 @@ def main(argv=None):
         "benchmark": benchmark.name,
         "split": "test",
         "composer_model": composer_name,
+        "composer_strategy": strategy,
         "runtime_seconds": perf_counter() - started,
         **result,
     }

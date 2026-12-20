@@ -591,6 +591,39 @@ test('repo map is injected once and retrieval refreshes after a workspace change
   assert.equal(state.retrievalFingerprint, 'patch:new');
 });
 
+test('three design agents review a frozen proposal set before the main decision', async () => {
+  const taskDir = mkdtempSync(join(tmpdir(), 'panel-'));
+  try {
+    writeFileSync(join(taskDir, 'instruction.md'), 'Fix a crash on empty-list input.');
+    writeFileSync(join(taskDir, 'task.toml'), '');
+    const output = join(taskDir, 'choice.json');
+    const roles = ['task_analysis', 'component_selection', 'verification_design'];
+    let calls = 0;
+    const complete = async ({ messages }) => {
+      calls++;
+      const input = JSON.parse(messages[1].content);
+      if (input.phase === 'proposal') {
+        assert.equal(input.proposals, undefined);
+        return response(input.role);
+      }
+      if (input.phase === 'review') {
+        assert.deepEqual(Object.values(input.proposals), roles);
+        assert.equal(input.reviews, undefined);
+        return response('review by ' + input.role);
+      }
+      assert.equal(input.role, 'main');
+      assert.deepEqual(Object.values(input.discussion.reviews), roles.map(r => 'review by ' + r));
+      return response(JSON.stringify({ signals: ['crash'], preset_signal: 1, preset: 'bugfix' }));
+    };
+    const args = { taskDir, provider, output, complete };
+    const result = await selectComponents(args);
+    assert.deepEqual(result.mechanisms.verification, ['reproduce_gate', 'test_gate']);
+    await selectComponents(args);
+    assert.equal(calls, 7);
+    await assert.rejects(selectComponents({ ...args, strategy: 'repository-v1' }), /cache/);
+  } finally { rmSync(taskDir, { recursive: true, force: true }); }
+});
+
 test('Composer retries unsupported signal references, restricts input, and reuses a validated cache', async () => {
   const temporary = mkdtempSync(join(tmpdir(), 'native-composer-'));
   try {
@@ -612,14 +645,14 @@ test('Composer retries unsupported signal references, restricts input, and reuse
         preset_signal: 1, preset: 'light', overrides: { tools: { value: 'code_nav', signal: 2 } },
         rationale: 'Inspect callers' }));
     };
-    const selected = await selectComponents({ taskDir: temporary, provider, output, complete });
+    const selected = await selectComponents({ taskDir: temporary, provider, output, complete, strategy: 'repository-v1' });
     assert.equal(selected.mechanisms.tools, 'code_nav');
     assert.equal(selected.preset_signal, 'Keep the change focused.');
     assert.equal(selected.overrides.tools.signal, 'Preserve public return values.');
     assert.equal(selected.overrideSignals.tools, 'Preserve public return values.');
     assert.equal(composeConfig(selected).mechanisms.tools, 'code_nav');
     assert.equal(requests, 3);
-    await selectComponents({ taskDir: temporary, provider, output, complete });
+    await selectComponents({ taskDir: temporary, provider, output, complete, strategy: 'repository-v1' });
     assert.equal(requests, 3);
     assert.equal(JSON.parse(readFileSync(output, 'utf8')).preset, 'light');
   } finally { rmSync(temporary, { recursive: true, force: true }); }

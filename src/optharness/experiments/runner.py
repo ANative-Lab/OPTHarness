@@ -22,7 +22,8 @@ from optharness.core import AgentSnapshot, OptimizationResult, uid
 from optharness.models import OpenAICompatibleClient, ModelError, Usage
 from optharness.storage import Storage, Store
 from optharness.runtime.harness_config import HarnessConfig
-from optharness.composer import COMPOSER_MAX_RETRIES, ComposerFailure, compose
+from optharness.composer import COMPOSER_MAX_RETRIES, DISCUSSION, ComposerFailure, compose, uses_repository
+from optharness.composer.discussion import DESIGN_CALLS
 from optharness.registry.mechanism_registry import MechanismRegistry
 from optharness.builder.manifest import load_harness, write_harness, validate_config
 from optharness.runtime import repository
@@ -177,7 +178,8 @@ class BudgetGuard:
                         passes = max(passes, PROPOSAL_FORMAT_RETRIES + 1)
                     limit=(self.cfg['retries']+1+expansion_steps)*passes
                     if self.role == 'composer':
-                        limit *= 1 + COMPOSER_MAX_RETRIES
+                        design_calls = DESIGN_CALLS if self.cfg.get('composer_strategy') == DISCUSSION else 0
+                        limit *= design_calls + 1 + COMPOSER_MAX_RETRIES
                     if self.cfg.get('out_harness') and self.role == 'target':
                         limit *= self.cfg['out_harness_options']['max_turns']
                     # Native Harness execution is bounded by its step and runtime
@@ -344,8 +346,8 @@ def _execute(cfg,storage,run_id):
         composer_model = cfg.get('composer_model')
         if composer_model and not fixed_harness and not external_class:
             cfg.setdefault('composer_strategy', saved_settings.get('composer_strategy', 'legacy')
-                           if identity else repository.STRATEGY if workbuddy else 'preset-v1')
-            if cfg['composer_strategy'] not in ('preset-v1', 'legacy', repository.STRATEGY):
+                           if identity else DISCUSSION)
+            if cfg['composer_strategy'] not in (DISCUSSION, 'preset-v1', 'legacy', repository.STRATEGY):
                 raise ValueError("Unknown composer_strategy")
             if 'mechanism_model' not in cfg:
                 if identity is not None:
@@ -355,7 +357,7 @@ def _execute(cfg,storage,run_id):
         else:
             cfg['mechanism_model'] = None
         repository_mode = isinstance(harness_config, repository.RepositoryConfig) or bool(
-            composer_model and cfg.get('composer_strategy') == repository.STRATEGY)
+            composer_model and uses_repository(cfg.get('composer_strategy'), benchmark.name))
         if repository_mode:
             if not workbuddy or not rollout_only:
                 raise ValueError("repository-v1 requires WorkBuddy Code with optimization_rounds=0")

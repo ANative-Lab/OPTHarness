@@ -15,6 +15,40 @@ def guard(db, client, cfg, role='worker'):
     return BudgetGuard(client, state, cfg, db, 'run', role)
 
 
+@pytest.mark.parametrize("cap, expected", [(None, 7), (5, 5)])
+def test_discussion_counts_every_call_against_global_budget(tmp_path, cap, expected):
+    from optharness.composer import ComposerFailure, compose
+    from optharness.core import Sample
+    from optharness.models import Usage
+    from optharness.registry.mechanism_registry import MechanismRegistry
+
+    class Panel:
+        local, model, provider = False, "panel", "test"
+
+        def complete(self, messages, _before_attempt, _after_attempt):
+            _before_attempt(dict(messages=messages, max_tokens=128))
+            usage = Usage(requests=1, input_tokens=5, output_tokens=5)
+            _after_attempt(usage, self.model)
+            if json.loads(messages[1]["content"])["role"] == "main":
+                return '{"preset":"light","signals":["sum"],"preset_signal":1}', usage
+            return "No tools needed", usage
+
+    cfg = load_config(overrides=dict(composer_strategy="discussion-v1", max_api_requests=cap,
+                                     retries=0, recovery_passes=0, max_output_tokens=8192))
+    with Storage(tmp_path / "panel.db") as db:
+        db.create("run", cfg)
+        model = guard(db, Panel(), cfg, "composer")
+        with model.task_context("composer-v1", "sum"):
+            args = (Sample("sum", "Compute the sum of 1 and 2", "3"), MechanismRegistry.with_builtins())
+            if cap:
+                with pytest.raises(ComposerFailure) as error:
+                    compose(*args, model=model)
+                assert error.value.__cause__.category == "budget"
+            else:
+                assert compose(*args, model=model).mechanisms["loop"] == "direct"
+        assert model.shared["requests"] == expected
+
+
 def test_worker_http_limit_survives_restart_and_keeps_sample_phase_identity(tmp_path, monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         calls=0

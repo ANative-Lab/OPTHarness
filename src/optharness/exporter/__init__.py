@@ -35,7 +35,7 @@ _GENERAL = (
 )
 _COMPONENTS = (
     "runtime/node/bridge.mjs", "runtime/node/client.mjs", "runtime/node/environment.mjs",
-    "runtime/node/recompose.mjs", "builder/repository.mjs", "composer/composer.mjs",
+    "runtime/node/recompose.mjs", "builder/repository.mjs", "composer/composer.mjs", "composer/discussion.json",
     "runtime/node/runtime.mjs", "components/context/context.mjs", "components/memory/memory.mjs",
     "components/planning/planning.mjs", "components/skills/index.mjs",
     "components/stopping/stopping.mjs", "components/tools/tools.mjs",
