@@ -1,6 +1,5 @@
 <div align="center">
-  <img src="docs/optharness-planet.png" width="96" alt="OPTHarness">
-  <h1>OPTHarness</h1>
+  <p><img src="docs/optharness-planet.png" width="72" alt="OPTHarness" valign="middle"> <strong style="font-size: 2em; vertical-align: middle;">OPTHarness</strong></p>
   <h2>构建、评测与持续优化你的专属 Harness</h2>
   <h3>One Task, One Harness</h3>
   <p>
