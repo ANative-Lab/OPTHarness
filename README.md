@@ -1,5 +1,7 @@
 # <img src="docs/optharness-planet.png" width="56" align="absmiddle" alt=""> OPTHarness
 
+**English** · [简体中文](README.zh-CN.md)
+
 **OPTHarness is a modular framework for building, running, and improving task-specific LLM harnesses.**
 
 <details>
@@ -379,7 +381,8 @@ OPTHarness/
 ├── tmp/                      Local scratch files
 ├── .env.example              Model and API configuration template
 ├── pyproject.toml            Package metadata, dependencies, and CLI entry point
-└── README.md                 Setup instructions and usage examples
+├── README.md                 Setup instructions and usage examples
+└── README.zh-CN.md           Simplified Chinese guide
 ```
 
 Generated directories such as `dist/sdk/`, `runs/`, and `demo/results/` may be absent in a fresh clone. The trees omit virtual environments, caches, and Git metadata.

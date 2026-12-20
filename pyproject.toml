@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "optharness"
 version = "0.3.0"
-description = "Independent RSI algorithm evaluation and visualization platform"
+description = "A modular framework for building, running, and improving task-specific LLM harnesses."
 requires-python = ">=3.10"
 dependencies = ["PyYAML>=6.0", "jsonschema>=4.18"]
 
