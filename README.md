@@ -1,6 +1,6 @@
 # <img src="docs/optharness-planet.png" width="56" align="absmiddle" alt=""> OPTHarness
 
-**English** · [简体中文](README.zh-CN.md)
+**English** | [简体中文](README.zh-CN.md)
 
 **OPTHarness is a modular framework for building, running, and improving task-specific LLM harnesses.**
 
