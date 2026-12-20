@@ -9,7 +9,7 @@
 
 Harness 决定模型如何完成任务，包括何时制定计划、调用哪些工具、保留哪些信息，以及怎样验证结果。
 
-<details>
+<details open>
 <summary>查看 Composer、运行时与优化器如何协作</summary>
 
 ![OPTHarness 从组件库构建 Harness，并根据评测结果和执行轨迹进行优化](docs/optharness-architecture.png)

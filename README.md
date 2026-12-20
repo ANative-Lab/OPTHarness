@@ -7,7 +7,7 @@
 
 **OPTHarness is a modular framework for building, running, and improving task-specific LLM harnesses.**
 
-<details>
+<details open>
 <summary>How Composer, the runtime, and the optimizers work together</summary>
 
 ![OPTHarness builds a harness from components and uses benchmark results and execution traces to guide optimization.](docs/optharness-architecture.png)
