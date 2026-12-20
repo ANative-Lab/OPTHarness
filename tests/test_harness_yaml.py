@@ -9,7 +9,7 @@ from optharness.harness.engine import HarnessEngine
 from optharness.harness.mechanism_registry import MechanismRegistry
 
 
-EXAMPLE = Path(__file__).parents[1] / "configs/harnesses/interactive.yaml"
+EXAMPLE = Path(__file__).parents[1] / "tests/fixtures/harnesses/interactive.yaml"
 
 
 @pytest.mark.parametrize("before,after", [

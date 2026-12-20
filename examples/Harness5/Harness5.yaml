@@ -1,0 +1,18 @@
+schema: optharness/harness-v1
+runtime: repository-v1
+mechanisms:
+  context: paged_memory
+  execution: codex_turn
+  memory: codex_read_memory
+  model: openai_chat
+  planning: none
+  retry: backoff
+  skill: codex_official_skill
+  stopping: verified
+  tools: codex_shell
+  verification:
+  - test_gate
+max_runtime: 1200
+office: false
+repair_once: false
+web: false

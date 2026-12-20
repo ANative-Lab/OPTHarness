@@ -1,0 +1,18 @@
+schema: optharness/harness-v1
+runtime: repository-v1
+mechanisms:
+  context: condense
+  execution: pi_agent
+  memory: pi_session
+  model: openai_chat
+  planning: none
+  retry: backoff
+  skill: pi_official_skills
+  stopping: verified
+  tools: pi_coding_tools
+  verification:
+  - test_gate
+max_runtime: 1200
+office: false
+repair_once: false
+web: false

@@ -1,0 +1,21 @@
+schema: optharness/harness-v1
+runtime: repository-v1
+mechanisms:
+  model: openai_chat
+  execution: reflexion
+  planning: case_enumeration
+  memory: notebook
+  context: observation_window
+  tools: code_nav
+  skill: contract_first
+  verification:
+  - test_gate
+  - generated_tests
+  - critic
+  stopping: verified
+  retry: backoff
+  recompose: static
+max_runtime: 14400
+repair_once: false
+office: false
+web: false

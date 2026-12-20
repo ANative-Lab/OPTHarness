@@ -8,7 +8,7 @@
 
 `exporter/` 针对一份 YAML 生成一个固定配置的 wheel。生成的每个 SDK 使用独立 Python 包命名空间，只包含运行该配置所需的运行时代码、机制注册和可复用组件。通用 Runtime 在 Python 进程内运行。仓库 Runtime 还需要本机 Node.js 和 Docker，以临时容器作为任务工作区。项目内的开发 SDK 保持 YAML 加载入口，生成的固定 SDK 不要求调用方安装 OPTHarness 或加载 YAML。
 
-`configs/harnesses/` 保存可复用的 Harness YAML 示例，供调用方选择并传给 Builder 或 SDK 导出命令。Composer 为实验任务生成的 YAML 位于 `runs/harnesses/`。`configs/experiments/` 保存实验运行参数，`dist/sdk/` 保存导出的 Harness SDK wheel。`src/optharness/` 则包含配置结构、机制注册及其实现代码。
+`examples/` 按 Harness1 至 Harness5 分目录保存 YAML 和配套 wheel，依次对应 Code、Web、Office、Pi 和 Codex。历史配置使用随附的 wheel 运行。当前 Builder 和 SDK 的测试配置位于 `tests/fixtures/harnesses/`。Composer 为实验任务生成的 YAML 位于 `runs/harnesses/`。`configs/experiments/` 保存实验运行参数，`dist/sdk/` 保存导出的 Harness SDK wheel。`src/optharness/` 则包含配置结构、机制注册及其实现代码。
 
 旧版 `optharness.harness` Python 导入路径通过兼容别名转发至 `runtime`、`registry`、`composer` 和 `builder` 中的实现，便于现有代码平滑迁移。新的源码和运行时代码使用新的目录结构。
 

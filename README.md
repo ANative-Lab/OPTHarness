@@ -55,11 +55,11 @@ See [model configuration](#model-configuration) for provider-specific keys and `
 <details>
 <summary>( •̀ᴗ•́ )و Try the example without an API key</summary>
 
-After installing the CLI, use the bundled [direct harness](configs/harnesses/direct.yaml) and a local test model. Skip the model setup and step 1, then continue with [step 2](#2-export-the-yaml-as-a-wheel). The local model recognizes a small set of example questions.
+After installing the CLI, use the bundled [direct harness](tests/fixtures/harnesses/direct.yaml) and a local test model. Skip the model setup and step 1, then continue with [step 2](#2-export-the-yaml-as-a-wheel). The local model recognizes a small set of example questions.
 
 ```bash
 mkdir -p runs
-cp configs/harnesses/direct.yaml runs/math.yaml
+cp tests/fixtures/harnesses/direct.yaml runs/math.yaml
 export OPTHARNESS_TARGET_MODEL=local-heuristic
 ```
 
@@ -98,7 +98,7 @@ max_context_token: 20000
 max_runtime: 1200.0
 ```
 
-Your model may select different mechanisms. You can edit the file before export or write your own using the [example configurations](configs/harnesses/).
+Your model may select different mechanisms. You can edit the file before export or write your own using the [example configurations](tests/fixtures/harnesses/).
 
 </details>
 
@@ -122,7 +122,7 @@ The [Builder](src/optharness/builder/) checks the selected mechanisms against th
 python -m pip install dist/sdk/math_harness-1.0.0-py3-none-any.whl
 ```
 
-The installed package is called `math_harness`. Its `Harness` class takes a model ID and returns a runnable instance. The complete example is in [examples/run_math.py](examples/run_math.py).
+The installed package is called `math_harness`. Its `Harness` class takes a model ID and returns a runnable instance. The complete example is in [scripts/run_math.py](scripts/run_math.py).
 
 ```python
 import os
@@ -142,7 +142,7 @@ print(result.answer)
 Run the script from the repository root.
 
 ```bash
-python examples/run_math.py
+python scripts/run_math.py
 ```
 
 The expected answer is **36**. Call `harness.run()` again to try a different question. To compare models, create another instance with a different model ID and reuse the same wheel.
@@ -184,6 +184,18 @@ OPTHarness implements five methods for improving a harness across runs. Each met
 These are [OPTHarness adaptations](docs/ALGORITHMS.md). To compare all five methods with the same executor, use the [controlled experiment configuration](configs/experiments/controlled_smoke.yaml). ReasoningBank requires `independent-v0.5`.
 
 ## Use an existing wheel
+
+Each [example folder](examples/) pairs one YAML file with its wheel. The folder name is the Python import name. For example, install [Harness4](examples/Harness4/) and use `from Harness4 import Harness` to import the Pi adapter.
+
+| Example | Source | Version |
+| --- | --- | --- |
+| [Harness1](examples/Harness1/) | WorkBuddy Code R1 · H21 | 1.0.0 |
+| [Harness2](examples/Harness2/) | WorkBuddy Web R2 · H12 | 1.0.0 |
+| [Harness3](examples/Harness3/) | WorkBuddy Office · Easy | 1.0.0 |
+| [Harness4](examples/Harness4/) | Pi upstream | 1.0.1 |
+| [Harness5](examples/Harness5/) | Codex upstream | 1.0.1 |
+
+These examples repackage archived wheels under new names. The Pi and Codex YAML files reflect their embedded settings. Install the matching wheel and explicitly set a trusted `OPTHARNESS_BASE_URL`. The wheels include a legacy endpoint, and some settings are incompatible with the current CLI.
 
 If someone sends you an exported wheel, you can use it in your own Python application without cloning OPTHarness or installing the CLI. The wheel includes the resolved configuration, selected mechanisms, registry entries, runtime, and model client. You can leave the original YAML and Git history on the build machine.
 
@@ -361,16 +373,15 @@ The Builder checks these constraints before export. At runtime, `implementation`
 
 ## Project structure
 
-Start with [examples/run_math.py](examples/run_math.py) to call an installed wheel, [demo/scripts/runner.py](demo/scripts/runner.py) to see how WorkBuddy tasks run, or [src/optharness/cli/main.py](src/optharness/cli/main.py) to trace the `compose` and `export` commands.
+Start with [scripts/run_math.py](scripts/run_math.py) to call an installed wheel, [demo/scripts/runner.py](demo/scripts/runner.py) to see how WorkBuddy tasks run, or [src/optharness/cli/main.py](src/optharness/cli/main.py) to trace the `compose` and `export` commands.
 
 ```text
 OPTHarness/
-├── configs/                  Reusable configuration files
-│   ├── harnesses/            Harness YAML files for the Builder and SDK
+├── configs/                  Experiment configurations
 │   └── experiments/          Benchmark, model, budget, and optimization settings
 ├── demo/                     WorkBuddy Code evaluation using an exported wheel
 ├── docs/                     Architecture, SDK, API, and evaluation guides
-├── examples/                 Small applications that use exported harnesses
+├── examples/                 Harness1 through Harness5, each with YAML and a wheel
 ├── scripts/                  Dataset preparation and harness launch scripts
 ├── src/optharness/           Python package and Node.js runtime (details below)
 ├── tests/                    Automated tests for the Python package and integrations

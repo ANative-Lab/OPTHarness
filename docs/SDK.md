@@ -10,7 +10,7 @@
 python -m pip install /path/to/optharness-0.2.1-py3-none-any.whl
 ```
 
-将 [direct.yaml](../configs/harnesses/direct.yaml) 复制到调用项目，或使用自己的 YAML。以下例子使用内置离线模型验证安装。
+将 [direct.yaml](../tests/fixtures/harnesses/direct.yaml) 复制到调用项目，或使用自己的 YAML。以下例子使用内置离线模型验证安装。
 
 ```python
 from optharness.sdk import Harness, list_components
@@ -29,7 +29,7 @@ print(result.to_dict())
 在项目环境中对每份 YAML 分别导出 wheel。Builder 校验 YAML 并生成固定配置的 SDK，不会启动 Harness Runtime。每个包包含该配置及其运行所需代码，使用独立的 Python 包名，可与其他导出的 Harness 一起安装。调用方执行 `Harness.run()` 时，SDK 才加载对应 Runtime。
 
 ```bash
-optharness export --yaml configs/harnesses/direct.yaml \
+optharness export --yaml tests/fixtures/harnesses/direct.yaml \
   --name customer_support_harness --version 1.0.0 --output dist/sdk
 python -m pip install dist/sdk/customer_support_harness-1.0.0-py3-none-any.whl
 ```
@@ -48,7 +48,7 @@ print(result.answer)
 
 \n## 在仓库任务中取得补丁
 
-使用 [repository.yaml](../configs/harnesses/repository.yaml) 或 Composer 生成的 `runtime: repository-v1` 配置。旧版 `workbuddy-v1` YAML 仍可读取。该运行环境需要 Node.js 22+ 和 Docker，推荐 Linux 或 WSL2。传入已存在于本地的可信镜像，镜像的 `/workspace` 必须是有 HEAD 提交的干净 Git 仓库。镜像还需提供 Git、Python、shell、timeout、sleep 和任务所需的测试依赖。
+使用 [repository.yaml](../tests/fixtures/harnesses/repository.yaml) 或 Composer 生成的 `runtime: repository-v1` 配置。旧版 `workbuddy-v1` YAML 仍可读取。该运行环境需要 Node.js 22+ 和 Docker，推荐 Linux 或 WSL2。传入已存在于本地的可信镜像，镜像的 `/workspace` 必须是有 HEAD 提交的干净 Git 仓库。镜像还需提供 Git、Python、shell、timeout、sleep 和任务所需的测试依赖。
 
 ```python
 import os

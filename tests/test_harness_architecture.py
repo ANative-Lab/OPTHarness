@@ -9,12 +9,12 @@ from optharness.sdk import Harness
 
 
 ROOT = Path(__file__).parents[1]
-EXAMPLES = ROOT / "configs" / "harnesses"
+FIXTURES = ROOT / "tests" / "fixtures" / "harnesses"
 
 
 def test_sdk_export_defaults_to_dist_sdk(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    wheel = export_sdk(EXAMPLES / "direct.yaml", name="default_output_harness")
+    wheel = export_sdk(FIXTURES / "direct.yaml", name="default_output_harness")
     assert wheel == Path("dist/sdk/default_output_harness-1.0.0-py3-none-any.whl")
     assert wheel.is_file()
 
@@ -38,10 +38,10 @@ def test_each_yaml_exports_a_fixed_independent_sdk(tmp_path, monkeypatch):
 
     monkeypatch.setattr(HarnessEngine, "assemble", runtime_must_wait)
     direct_wheel = export_sdk(
-        EXAMPLES / "direct.yaml", name="direct_task_harness", output=tmp_path,
+        FIXTURES / "direct.yaml", name="direct_task_harness", output=tmp_path,
     )
     interactive_wheel = export_sdk(
-        EXAMPLES / "interactive.yaml", name="interactive_task_harness", output=tmp_path,
+        FIXTURES / "interactive.yaml", name="interactive_task_harness", output=tmp_path,
     )
     # Runtime assembly is expected after the generated SDK is imported and run.
     monkeypatch.undo()
@@ -77,14 +77,14 @@ def test_each_yaml_exports_a_fixed_independent_sdk(tmp_path, monkeypatch):
     assert direct_result.error is None and interactive_result.error is None
 
     # The development SDK remains available while callers migrate to fixed packages.
-    assert Harness.from_yaml(EXAMPLES / "direct.yaml", model="local-heuristic").run(
+    assert Harness.from_yaml(FIXTURES / "direct.yaml", model="local-heuristic").run(
         "Capital of France?"
     ).answer == "Paris"
 
 
 def test_repository_sdk_keeps_its_runtime_independent(tmp_path, monkeypatch):
     wheel = export_sdk(
-        EXAMPLES / "repository.yaml", name="repository_task_harness", output=tmp_path,
+        FIXTURES / "repository.yaml", name="repository_task_harness", output=tmp_path,
     )
     with zipfile.ZipFile(wheel) as bundle:
         names = set(bundle.namelist())

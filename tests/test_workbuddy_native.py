@@ -22,7 +22,7 @@ from optharness.sdk import Harness
 
 pytestmark = pytest.mark.skipif(not (shutil.which("node") or shutil.which("node.exe")), reason="needs Node")
 REGISTRY = MechanismRegistry.for_benchmark("workbuddy_code")
-EXAMPLE = Path(__file__).parents[1] / "configs/harnesses/repository.yaml"
+EXAMPLE = Path(__file__).parents[1] / "tests/fixtures/harnesses/repository.yaml"
 
 
 def test_native_roundtrip(tmp_path):

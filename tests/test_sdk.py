@@ -6,12 +6,12 @@ import pytest
 from optharness.sdk import Harness, HarnessResult, list_components
 
 
-EXAMPLES = Path(__file__).parents[1] / "configs" / "harnesses"
+FIXTURES = Path(__file__).parents[1] / "tests" / "fixtures" / "harnesses"
 
 
 def test_sdk_without_benchmark(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    harness = Harness.from_yaml(EXAMPLES / "direct.yaml", model="local-heuristic")
+    harness = Harness.from_yaml(FIXTURES / "direct.yaml", model="local-heuristic")
     for task, answer in [("Capital of France?", "Paris"), ("12 multiplied by 3", "36")]:
         result = harness.run(task)
         assert isinstance(result, HarnessResult)
@@ -29,7 +29,7 @@ def test_registry_is_shared_and_read_only_to_sdk_clients():
 
 
 def test_offline_react_finishes_with_structured_action():
-    harness = Harness.from_yaml(EXAMPLES / "interactive.yaml", model="local-heuristic")
+    harness = Harness.from_yaml(FIXTURES / "interactive.yaml", model="local-heuristic")
     result = harness.run("Capital of France?")
     assert result.answer == "Paris" and result.error is None
     assert result.usage.requests == 1
@@ -37,7 +37,7 @@ def test_offline_react_finishes_with_structured_action():
 
 def test_sdk_invalid_mechanism_fails_before_model_call(tmp_path):
     path = tmp_path / "invalid.yaml"
-    path.write_text((EXAMPLES / "direct.yaml").read_text().replace("direct", "not_a_loop"))
+    path.write_text((FIXTURES / "direct.yaml").read_text().replace("direct", "not_a_loop"))
     with pytest.raises(ValueError, match="Unregistered"):
         Harness.from_yaml(path, model="local-heuristic")
 

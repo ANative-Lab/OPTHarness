@@ -57,11 +57,11 @@ export OPTHARNESS_API_KEY
 <details>
 <summary>( •̀ᴗ•́ )و 没有 API 密钥也能试运行</summary>
 
-安装命令行工具后，运行以下命令，使用内置的[直接回答配置](configs/harnesses/direct.yaml)和本地测试模型。这样可以跳过在线模型配置和第 1 步，直接进入[第 2 步](#2-导出-wheel)。本地模型只支持少量示例问题。
+安装命令行工具后，运行以下命令，使用内置的[直接回答配置](tests/fixtures/harnesses/direct.yaml)和本地测试模型。这样可以跳过在线模型配置和第 1 步，直接进入[第 2 步](#2-导出-wheel)。本地模型只支持少量示例问题。
 
 ```bash
 mkdir -p runs
-cp configs/harnesses/direct.yaml runs/math.yaml
+cp tests/fixtures/harnesses/direct.yaml runs/math.yaml
 export OPTHARNESS_TARGET_MODEL=local-heuristic
 ```
 
@@ -100,7 +100,7 @@ max_context_token: 20000
 max_runtime: 1200.0
 ```
 
-模型可能选择其他机制。你可以在导出前编辑 YAML，也可以参考[配置示例](configs/harnesses/)自行编写。
+模型可能选择其他机制。你可以在导出前编辑 YAML，也可以参考[配置示例](tests/fixtures/harnesses/)自行编写。
 
 </details>
 
@@ -124,7 +124,7 @@ optharness export \
 python -m pip install dist/sdk/math_harness-1.0.0-py3-none-any.whl
 ```
 
-安装后，从 `math_harness` 导入 `Harness`，传入模型 ID 即可创建实例。完整代码见 [examples/run_math.py](examples/run_math.py)。
+安装后，从 `math_harness` 导入 `Harness`，传入模型 ID 即可创建实例。完整代码见 [scripts/run_math.py](scripts/run_math.py)。
 
 ```python
 import os
@@ -144,7 +144,7 @@ print(result.answer)
 在仓库根目录运行示例。
 
 ```bash
-python examples/run_math.py
+python scripts/run_math.py
 ```
 
 预期答案为 **36**。再次调用 `harness.run()` 可以换一道题。要比较不同模型，可以复用同一个 wheel，传入不同的模型 ID 创建新实例。
@@ -186,6 +186,18 @@ OPTHarness 实现了五种优化方法。每种方法固定底层模型，更新
 这些方法经过 [OPTHarness 适配](docs/ALGORITHMS.md)。要在相同执行器上比较五种方法，请使用[对照实验配置](configs/experiments/controlled_smoke.yaml)。ReasoningBank 需要 `independent-v0.5`。
 
 ## 使用已有的 wheel
+
+[示例目录](examples/) 中每个文件夹包含一份 YAML 和配套 wheel。目录名也是 Python 导入名。例如，安装 [Harness4](examples/Harness4/) 后，可用 `from Harness4 import Harness` 导入 Pi 适配器。
+
+| 示例 | 来源 | 版本 |
+| --- | --- | --- |
+| [Harness1](examples/Harness1/) | WorkBuddy Code R1 · H21 | 1.0.0 |
+| [Harness2](examples/Harness2/) | WorkBuddy Web R2 · H12 | 1.0.0 |
+| [Harness3](examples/Harness3/) | WorkBuddy Office · Easy | 1.0.0 |
+| [Harness4](examples/Harness4/) | Pi upstream | 1.0.1 |
+| [Harness5](examples/Harness5/) | Codex upstream | 1.0.1 |
+
+这五个包由历史 wheel 重新命名打包。Pi 和 Codex 的 YAML 来自包内配置。请安装配套 wheel，运行前显式设置可信的 `OPTHARNESS_BASE_URL`。这些包包含旧版默认地址，部分配置字段与当前 CLI 不兼容。
 
 拿到导出的 wheel 后，可以直接在 Python 项目中安装使用，无需克隆仓库或安装 OPTHarness 命令行工具。包内包含解析后的配置、选定机制、注册表条目、运行时和模型客户端，无需携带原始 YAML 或 Git 历史。
 
@@ -363,16 +375,15 @@ Builder 在导出前检查这些约束。运行时通过 `implementation` 定位
 
 ## 项目结构
 
-要了解如何调用已安装的 wheel，请从 [examples/run_math.py](examples/run_math.py) 开始。要看 WorkBuddy 如何运行任务，请读 [demo/scripts/runner.py](demo/scripts/runner.py)。要跟踪 `compose` 和 `export` 的调用过程，请读 [命令行入口](src/optharness/cli/main.py)。
+要了解如何调用已安装的 wheel，请从 [scripts/run_math.py](scripts/run_math.py) 开始。要看 WorkBuddy 如何运行任务，请读 [demo/scripts/runner.py](demo/scripts/runner.py)。要跟踪 `compose` 和 `export` 的调用过程，请读 [命令行入口](src/optharness/cli/main.py)。
 
 ```text
 OPTHarness/
-├── configs/                  可复用的配置文件
-│   ├── harnesses/            Builder 和 SDK 使用的 Harness YAML
+├── configs/                  实验配置
 │   └── experiments/          评测基准、模型、预算和优化设置
 ├── demo/                     使用导出的 wheel 评测 WorkBuddy Code
 ├── docs/                     架构、SDK、API 和评测指南
-├── examples/                 调用已导出 Harness 的示例
+├── examples/                 Harness1 至 Harness5，每个目录包含 YAML 与配套 wheel
 ├── scripts/                  数据集准备和 Harness 启动脚本
 ├── src/optharness/           Python 包和 Node.js 运行时
 ├── tests/                    Python 包与集成测试
