@@ -1,11 +1,40 @@
-<p align="right">
-  <a href="README.md"><img src="docs/lang-en-active.svg" alt="English" height="30"></a>
-  <a href="README.zh-CN.md"><img src="docs/lang-zh.svg" alt="中文" height="30"></a>
-</p>
+<div align="center">
+  <img src="docs/optharness-planet.png" width="96" alt="OPTHarness">
+  <h1>OPTHarness</h1>
+  <h2>Building, Evaluating, and Improving Task-Specific LLM Harnesses</h2>
+  <p>
+    <a href="https://github.com/ANative-Lab/OPTHarness">GitHub</a> ·
+    <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+    <a href="docs/SDK.md">SDK Reference</a> ·
+    <a href="examples/">Examples</a>
+  </p>
+  <p>
+    <a href="README.md"><img src="docs/lang-en-active.svg" alt="English" height="30"></a>
+    <a href="README.zh-CN.md"><img src="docs/lang-zh.svg" alt="中文" height="30"></a>
+  </p>
+</div>
 
-# <img src="docs/optharness-planet.png" width="56" align="absmiddle" alt=""> OPTHarness
+## What is OPTHarness
 
 **OPTHarness is a modular framework for building, running, and improving task-specific LLM harnesses.**
+
+A harness determines how a model approaches a task, including when to plan, which tools to call, what information to retain, and how to verify results. OPTHarness organizes these behaviors into configurable components. Composer generates YAML from a task description, and Builder validates the configuration before it is exported as an installable Python wheel. Benchmark results and execution traces can guide further optimization.
+
+### ✨ Key Features
+
+- 🧱 **Automatic Harness Construction**. Describe a task in natural language and let Composer select components from the registry to produce editable YAML.
+- 🧩 **Modular Component Library**. [![Contributions welcome](docs/contributions-welcome.svg)](#contributing) Combine nine families of mechanisms for execution, planning, context, memory, tools, skills, multi-agent coordination, verification, and stopping. We welcome community contributions of new components, mechanisms, and tests.
+- 📦 **Portable Packaging**. Export the configuration and runtime as a Python wheel that other projects can install and call through `Harness.run()`.
+- 🔍 **Built-in Evaluation**. Use benchmark adapters and experiment configurations to compare harnesses with a fixed model and budget.
+- 🔁 **Recursive Self-Improvement**. [![Contributions welcome](docs/contributions-welcome.svg)](#contributing) Optimize prompts, skill instructions, or reasoning memory with GEPA, OPRO, EvoPrompt, SkillOpt, and ReasoningBank. We welcome new optimization algorithms and reproducible comparisons from the community.
+- ⚙️ **Model Configuration**. Configure Composer and target models separately through an OpenAI-compatible Chat Completions endpoint.
+
+### 🚀 What can you do with OPTHarness?
+
+- **Build a harness for your task.** Let Composer select components from a task description, or configure them yourself in YAML. A math harness might call the model once. A [coding harness](#coding-example) can coordinate bug reproduction, file edits, and regression tests.
+- **Share a working harness.** Export it as a [Python wheel](#use-an-existing-wheel) so another project can install it and call `Harness.run()` without cloning OPTHarness.
+- **Compare harnesses.** Keep the model and [benchmark](docs/BENCHMARKS.md) fixed, then change one harness component at a time to measure its effect on the score.
+- **Improve a harness across runs.** Use [recursive self-improvement (RSI)](#recursive-self-improvement-rsi) to refine prompts, skill instructions, or reasoning memory, then compare the revised harness with the original.
 
 <details open>
 <summary>How Composer, the runtime, and the optimizers work together</summary>
@@ -14,20 +43,25 @@
 
 </details>
 
-## What can you do with OPTHarness?
+## ⚡ Get Started
 
-- **Build a harness for your task.** Let Composer select components from a task description, or configure them yourself in YAML. A math harness might call the model once. A [coding harness](#coding-example) can coordinate bug reproduction, file edits, and regression tests.
-- **Share a working harness.** Export it as a [Python wheel](#use-an-existing-wheel) so another project can install it and call `Harness.run()` without cloning OPTHarness.
-- **Compare harnesses.** Keep the model and [benchmark](docs/BENCHMARKS.md) fixed, then change one harness component at a time to measure its effect on the score.
-- **Improve a harness across runs.** Use [recursive self-improvement (RSI)](#recursive-self-improvement-rsi) to refine prompts, skill instructions, or reasoning memory, then compare the revised harness with the original.
+Follow installation, model configuration, and automatic harness generation in order to run your first harness.
 
-[🚀 Quickstart](#quickstart) · [🧩 Component library](#component-library) · [🔄 RSI methods](#recursive-self-improvement-rsi) · [💻 Coding example](#coding-example) · [⚙️ Model configuration](#model-configuration) · [📂 Project structure](#project-structure)
+- [Installation](#installation)
+- [LLM Configuration](#model-configuration)
+- [Automatic Harness Generation](#automatic-harness-generation)
+- [Component Library](#component-library)
+- [Mechanism Registry](#mechanism-registry)
+- [Evolution Algorithms](#recursive-self-improvement-rsi)
+- [Use an Existing Wheel](#use-an-existing-wheel)
+- [Coding Example](#coding-example)
+- [Project Structure](#project-structure)
+- [Tutorial and Use Cases](#tutorial-and-use-cases)
+- [Contributing](#contributing)
 
-## Quickstart
+## Installation
 
-Build a harness that answers a math question, then run it from Python. This example uses Python 3.12 and Bash on Linux, macOS, or WSL2. It requires no Docker, Node.js, or benchmark download.
-
-### Install the CLI
+The examples below use Python 3.12 and Bash on Linux, macOS, or WSL2. The math example requires no Docker, Node.js, or benchmark download.
 
 From the repository root, run these commands in one shell.
 
@@ -37,7 +71,11 @@ source .venv/bin/activate
 python -m pip install -e .
 ```
 
-### Configure the models
+<a id="model-configuration"></a>
+
+## LLM Configuration
+
+### Endpoint and API Key Configuration
 
 Choose an OpenAI-compatible Chat Completions endpoint and replace the example values with model IDs your provider supports. The **Composer model** selects the harness configuration. The **target model** answers the question. You can use the same model for both roles.
 
@@ -50,7 +88,30 @@ echo
 export OPTHARNESS_API_KEY
 ```
 
-See [model configuration](#model-configuration) for provider-specific keys and `.env` support.
+See the configuration reference below for provider-specific keys and `.env` support.
+
+### Model Selection and Configuration Reference
+
+The client appends `/chat/completions` to `OPTHARNESS_BASE_URL`. Set `OPTHARNESS_COMPOSER_MODEL` when generating YAML and `OPTHARNESS_TARGET_MODEL` when running the examples. You can skip the Composer setting when writing YAML by hand.
+
+In YAML, `model: openai_chat` selects the communication protocol. The `execution` field selects a harness execution strategy such as `self_debug`. Neither field fixes the LLM provider or model ID.
+
+The [model catalog](src/optharness/models/catalog.py) looks up keys by **exact model ID**. Set the corresponding variable for each model you use.
+
+| Model ID | Environment variable |
+| --- | --- |
+| `claude-sonnet-5` | `OPTHARNESS_CLAUDE_API_KEY` |
+| `gemini-3.8-flash` | `OPTHARNESS_GEMINI_API_KEY` |
+| `gpt-6.1-sol` | `OPTHARNESS_CODEX_API_KEY` |
+| All other IDs, including the GLM example | `OPTHARNESS_API_KEY` |
+
+For local development, you can also put these values in a root-level `.env` file using [.env.example](.env.example) as a reference. Keep each assignment on its own line and put comments on separate lines. The editable CLI reads this file and gives existing environment variables priority. **The exported wheel reads process environment variables.** Export them in the application environment or pass `base_url` and `api_key` explicitly to the client.
+
+Keep credentials out of Git, task descriptions, YAML, and wheels. Model requests can include code and tool output. Use an endpoint authorized to process your repository.
+
+## Automatic Harness Generation
+
+Build a harness for a math question, export it as a wheel, and run it from Python. Complete installation and model configuration above, or use the local test model below.
 
 <details>
 <summary>( •̀ᴗ•́ )و Try the example without an API key</summary>
@@ -153,43 +214,77 @@ The expected answer is **36**. Call `harness.run()` again to try a different que
 
 ## Component library
 
-[![HOT](docs/hot.svg)](#contributing) **We welcome new components!** Have a planning strategy, memory mechanism, or verifier to share? Include a minimal YAML example and a test that shows when it helps. [How to contribute](#contributing)
+The component library is organized around nine families. Each family controls one part of the harness and can be selected independently in YAML.
 
-The [component library](src/optharness/components/) groups mechanisms into nine families. Each family controls one aspect of how a harness runs a task. For example, a coding harness can use `localize_first` to find relevant code and `test_gate` to check the resulting patch.
+| Component family | Purpose | When to use | Dependencies | Conflicts | Example mechanisms |
+| --- | --- | --- | --- | --- | --- |
+| Execution | Controls how the model acts and responds to observations | Interactive tasks, repeated repair, or multi-step tool use | `codeact` requires repository-capable tools | `iterative` conflicts with static or one-time recomposition | `react`, `reflexion`, `staged`, `codeact`, `self_debug`, `iterative` |
+| Planning | Locates relevant code or turns requirements into an ordered plan | Unclear edit locations, multiple requirements, or edge-case-heavy behavior | `cases_covered` stopping requires `case_enumeration` planning | None declared | `plan_solve`, `localize_first`, `case_enumeration`, `self_planning`, `spec_extract` |
+| Context | Chooses which task history and repository evidence remain active | Long tool traces, large repositories, or targeted code retrieval | None declared | None declared | `full`, `observation_window`, `condense`, `repo_map`, `retrieval`, `paged_memory` |
+| Memory | Retains findings or reflections across steps | Tasks with reusable discoveries or repair lessons | `reflection_log` requires `reflexion` or `staged` execution | None declared | `notebook`, `reflection_log` |
+| Tools | Gives the harness shell, repository, navigation, and lint capabilities | File inspection, editing, symbol lookup, or syntax-safe Python changes | `codeact` needs `repository`, `code_nav`, or `code_nav_lint` | None declared | `shell`, `repository`, `code_nav`, `code_nav_lint` |
+| Skills | Adds task-specific working instructions | Bugs, contracts, security boundaries, or behavior-preserving refactors | Skill files are bundled with the package | None declared | `repo_change`, `regression_first`, `contract_first`, `caller_first`, `security_boundary`, `behavior_preserve` |
+| Multi-agent | Delegates independent subtasks or embeds a specialist | Work that can be split or needs a focused subproblem | Requires a runtime that supports delegation | None declared | `none`, `embedded_subagent`, `leader_parallel` |
+| Verification | Checks a candidate patch against tests, contracts, or specifications | Any change that needs executable or evidence-based validation | None declared | None declared | `diff_check`, `test_gate`, `reproduce_gate`, `differential`, `independent_tester`, `spec_review` |
+| Stopping | Defines the evidence required before a run ends | Lightweight answers, verified code changes, or explicit case coverage | `verified` needs a verifier. `cases_covered` needs `case_enumeration` | None declared | `natural`, `verified`, `cases_covered` |
 
-[![Nine component families and their RSI targets. GEPA, OPRO, and EvoPrompt edit the system prompt. ReasoningBank updates reasoning memory. SkillOpt revises skill instructions.](docs/optharness-overview.svg)](docs/optharness-overview.svg)
+The registry is the source of truth for mechanism descriptions and compatibility rules. See the [mechanism registry](#mechanism-registry) for the complete list and presets.
 
-The diagram groups components by function. Red arrows show which resources the [RSI methods](#recursive-self-improvement-rsi) can edit. [Open the full-size diagram](docs/optharness-overview.svg).
+## Mechanism registry
 
-| Component family | What it controls | Example mechanisms |
+The [registry](src/optharness/registry/registry.json) maps a dimension and a mechanism ID to a definition. It has two sections.
+
+- **`general`** covers tasks such as question answering and math. Its five dimensions are `loop` (direct or ReAct), `planning`, `compaction`, `multi_agent` (single agent, delegation, or parallel work), and `memory`. Each entry describes what the mechanism does and when it fits.
+- **`repository`** covers coding tasks in a Docker workspace. It contains a version, defaults, presets, and mechanism definitions. Each preset supplies a starting combination. The available presets are `light`, `contract`, `security`, `bugfix`, `feature`, `refactor`, and `hard_search`.
+
+<details>
+<summary>Browse the repository mechanisms</summary>
+
+| Dimension | Public choices | What it controls |
 | --- | --- | --- |
-| Execution | How the harness uses observations to select the next action | `direct`, `react`, `codeact`, `self_debug` |
-| Planning | How the harness breaks down a task or locates relevant code | `plan`, `localize_first`, `spec_extract` |
-| Context | Which messages and repository details the model sees at each step | `threshold_summary`, `observation_window`, `repo_map` |
-| Memory | Which findings the harness retains for later steps | `notebook`, `reflection_log` |
-| Tools | Which tools the harness provides for inspecting, editing, and checking files | `shell`, `repository`, `code_nav_lint` |
-| Skills | Which task-specific instructions guide the work | `regression_first`, `caller_first`, `behavior_preserve` |
-| Multi-agent coordination | How the harness distributes work among agents | `embedded_subagent`, `leader_parallel` |
-| Verification | How the harness checks a proposed change | `diff_check`, `test_gate`, `independent_tester` |
-| Stopping | What evidence the harness requires before a run can end | `natural`, `verified`, `cases_covered` |
+| Model | `openai_chat` | The model protocol. The application selects the model ID and credentials. |
+| Execution | `react`, `reflexion`, `staged`, `codeact`, `self_debug`, `iterative` | How the harness responds to observations and failed checks. |
+| Planning | `none`, `plan_solve`, `localize_first`, `case_enumeration`, `adapt`, `self_planning`, `clarify`, `spec_extract` | How the harness identifies relevant code, requirements, and edge cases. |
+| Memory | `none`, `notebook`, `reflection_log` | Which findings carry forward within a task. |
+| Context | `full`, `observation_window`, `condense`, `repo_map`, `retrieval`, `paged_memory` | Which history and repository information the model sees. |
+| Tools | `shell`, `repository`, `code_nav`, `code_nav_lint` | Which commands, editing operations, navigation tools, and syntax checks are available. |
+| Skill | `none`, `repo_change`, `regression_first`, `contract_first`, `caller_first`, `security_boundary`, `behavior_preserve` | Which task-specific instructions guide the agent. |
+| Verification | `diff_check`, `test_gate`, `caller_contract`, `reproduce_gate`, `differential`, `independent_tester`, `spec_review` | How the runtime evaluates a proposed change. |
+| Stopping | `natural`, `verified`, `cases_covered` | What evidence the harness requires before a run can end. |
+| Retry | `backoff` | How the client retries transient model failures. |
 
-See the [mechanism registry](#mechanism-registry) for configuration keys, coding presets, and the full list of public repository mechanisms.
+</details>
 
-## Recursive self-improvement (RSI)
+### How the registry guides selection
 
-[![HOT](docs/hot.svg)](#contributing) **Help us expand the RSI library!** [Contribute an optimizer](#contributing) or share a reproducible comparison. Tell us which resource the method changes and how it performs against a baseline under the same budget.
+The [Composer](src/optharness/composer/) selects a preset and can override up to three dimensions based on the task. Each repository entry describes when to use the mechanism and can declare dependencies or conflicts. For example, `repository.mechanisms.execution.iterative` includes the following fields.
 
-OPTHarness implements five methods for improving a harness across runs. Each method updates one harness resource while keeping the underlying model fixed. The experiment runner uses development scores to select a candidate, then evaluates the selected version on held-out test data.
+```json
+{
+  "implementation": "iterative",
+  "cost": "medium",
+  "requires": { "stopping": ["verified"] },
+  "conflicts": { "recompose": ["static", "recompose_once"] }
+}
+```
 
-| Method | What changes | How it learns from previous runs |
-| --- | --- | --- |
-| GEPA | System prompt | Keeps prompts that perform well on different tasks and screens revisions on a training minibatch before development evaluation. |
-| OPRO | System prompt | Uses previous instructions, their training scores, and execution traces to propose new instructions. |
-| EvoPrompt | System prompt | Selects parent prompts, combines and mutates them, and keeps the strongest candidates for the next round. |
-| SkillOpt | Skill instructions | Reviews training successes and failures to revise the instructions for a skill. |
-| ReasoningBank | Reasoning memory | Extracts lessons from correct and incorrect training answers. At test time, BM25 retrieves relevant lessons from a frozen memory bank. |
+The Builder checks these constraints before export. At runtime, `implementation` identifies the [component code](src/optharness/components/). Here, `iterative` allows up to three attempts and requires `verified` stopping. A failed check can count as evidence, so inspect the verification results before accepting a patch.
 
-These are [OPTHarness adaptations](docs/ALGORITHMS.md). To compare all five methods with the same executor, use the [controlled experiment configuration](configs/experiments/controlled_smoke.yaml). ReasoningBank requires `independent-v0.5`.
+<a id="recursive-self-improvement-rsi"></a>
+
+## Evolution Algorithms
+
+OPTHarness currently includes five resource-level evolution strategies. They share a fixed executor and select revisions on the development split, while keeping test data out of the optimizer.
+
+| Method | Evolves | Strategy | Selection and cost | Community contribution |
+| --- | --- | --- | --- | --- |
+| GEPA | System prompt | Pareto prompt search with a per-task frontier, training evidence, and minibatch screening. | Medium to high. Multiple prompt evaluations plus Dev selection. | New search variants and reproducible comparisons. |
+| OPRO | System prompt | Scored instruction history proposes two candidates per round. | Medium to high. Candidate evaluation on Train and Dev. | Better history policies and candidate generators. |
+| EvoPrompt | System prompt | Four-member population with tournament selection, crossover, mutation, and elitist retention. | High. Several variants are evaluated each generation. | New population operators and budget-aware variants. |
+| SkillOpt | Skill instructions | Reflection-guided skill editing with strict Dev-improvement selection. | Medium. Reflection and candidate evaluation calls. | New skill adapters and task-specific templates. |
+| ReasoningBank | Reasoning memory | Extracts Train lessons and retrieves them with frozen BM25 memory at test time. | Medium. Offline memory construction and retrieval. | New memory extraction and retrieval strategies. |
+
+These are OPTHarness adaptations with explicit resource scopes. See [the algorithm notes](docs/ALGORITHMS.md) for version details and limitations.
 
 ## Use an existing wheel
 
@@ -320,64 +415,21 @@ cat changes.patch
 
 Review the patch before applying it to a matching checkout.
 
-## Model configuration
+## Results snapshot
 
-The client appends `/chat/completions` to `OPTHARNESS_BASE_URL`. Set `OPTHARNESS_COMPOSER_MODEL` when generating YAML and `OPTHARNESS_TARGET_MODEL` when running the examples. You can skip the Composer setting when writing YAML by hand.
+Page 10 compares four benchmarks. OPTHarness scores highest on LAB, WorkBuddy Office, and WorkBuddy Web, while trailing Claude Code by 0.44 points on JobBench Main.
 
-In YAML, `model: openai_chat` selects the communication protocol. The `execution` field selects a harness execution strategy such as `self_debug`. Neither field fixes the LLM provider or model ID.
+| Benchmark | OPTHarness | Claude Code | Codex | Pi |
+| --- | ---: | ---: | ---: | ---: |
+| JobBench Main | 31.893 | 32.331 | 29.120 | 30.120 |
+| LAB | **84.610** | 62.700 | 71.570 | 72.880 |
+| WorkBuddy Office | **83.670** | 79.360 | 82.210 | 81.020 |
+| WorkBuddy Web | **79.860** | 60.700 | 63.910 | 75.860 |
 
-The [model catalog](src/optharness/models/catalog.py) looks up keys by **exact model ID**. Set the corresponding variable for each model you use.
+<sub>Source: OPTHarness Benchmarks Updated, page 10, December 2026. Scores are transcribed from the chart in the supplied deck.</sub>
 
-| Model ID | Environment variable |
-| --- | --- |
-| `claude-sonnet-5` | `OPTHARNESS_CLAUDE_API_KEY` |
-| `gemini-3.8-flash` | `OPTHARNESS_GEMINI_API_KEY` |
-| `gpt-6.1-sol` | `OPTHARNESS_CODEX_API_KEY` |
-| All other IDs, including the GLM example | `OPTHARNESS_API_KEY` |
+<a id="quickstart"></a>
 
-For local development, you can also put these values in a root-level `.env` file using [.env.example](.env.example) as a reference. Keep each assignment on its own line and put comments on separate lines. The editable CLI reads this file and gives existing environment variables priority. **The exported wheel reads process environment variables.** Export them in the application environment or pass `base_url` and `api_key` explicitly to the client.
-
-Keep credentials out of Git, task descriptions, YAML, and wheels. Model requests can include code and tool output. Use an endpoint authorized to process your repository.
-
-## Mechanism registry
-
-The [registry](src/optharness/registry/registry.json) maps a dimension and a mechanism ID to a definition. It has two sections.
-
-- **`general`** covers tasks such as question answering and math. Its five dimensions are `loop` (direct or ReAct), `planning`, `compaction`, `multi_agent` (single agent, delegation, or parallel work), and `memory`. Each entry describes what the mechanism does and when it fits.
-- **`repository`** covers coding tasks in a Docker workspace. It contains a version, defaults, presets, and mechanism definitions. Each preset supplies a starting combination. The available presets are `light`, `contract`, `security`, `bugfix`, `feature`, `refactor`, and `hard_search`.
-
-<details>
-<summary>Browse the repository mechanisms</summary>
-
-| Dimension | Public choices | What it controls |
-| --- | --- | --- |
-| Model | `openai_chat` | The model protocol. The application selects the model ID and credentials. |
-| Execution | `react`, `reflexion`, `staged`, `codeact`, `self_debug`, `iterative` | How the harness responds to observations and failed checks. |
-| Planning | `none`, `plan_solve`, `localize_first`, `case_enumeration`, `adapt`, `self_planning`, `clarify`, `spec_extract` | How the harness identifies relevant code, requirements, and edge cases. |
-| Memory | `none`, `notebook`, `reflection_log` | Which findings carry forward within a task. |
-| Context | `full`, `observation_window`, `condense`, `repo_map`, `retrieval`, `paged_memory` | Which history and repository information the model sees. |
-| Tools | `shell`, `repository`, `code_nav`, `code_nav_lint` | Which commands, editing operations, navigation tools, and syntax checks are available. |
-| Skill | `none`, `repo_change`, `regression_first`, `contract_first`, `caller_first`, `security_boundary`, `behavior_preserve` | Which task-specific instructions guide the agent. |
-| Verification | `diff_check`, `test_gate`, `caller_contract`, `reproduce_gate`, `differential`, `independent_tester`, `spec_review` | How the runtime evaluates a proposed change. |
-| Stopping | `natural`, `verified`, `cases_covered` | What evidence the harness requires before a run can end. |
-| Retry | `backoff` | How the client retries transient model failures. |
-
-</details>
-
-### How the registry guides selection
-
-The [Composer](src/optharness/composer/) selects a preset and can override up to three dimensions based on the task. Each repository entry describes when to use the mechanism and can declare dependencies or conflicts. For example, `repository.mechanisms.execution.iterative` includes the following fields.
-
-```json
-{
-  "implementation": "iterative",
-  "cost": "medium",
-  "requires": { "stopping": ["verified"] },
-  "conflicts": { "recompose": ["static", "recompose_once"] }
-}
-```
-
-The Builder checks these constraints before export. At runtime, `implementation` identifies the [component code](src/optharness/components/). Here, `iterative` allows up to three attempts and requires `verified` stopping. A failed check can count as evidence, so inspect the verification results before accepting a patch.
 
 ## Project structure
 
@@ -453,7 +505,18 @@ src/optharness/
 
 </details>
 
-## Documentation
+## Tutorial and Use Cases
+
+| Resource | What it covers |
+| --- | --- |
+| [Automatic Harness Generation](#automatic-harness-generation) | Generate YAML for a math task, export a wheel, and run it. |
+| [Use an Existing Wheel](#use-an-existing-wheel) | Install an example harness and integrate it into a Python project. |
+| [Coding Example](#coding-example) | Fix a bug in a Docker workspace and collect the patch. |
+| [External Harness Adapters](docs/EXTERNAL_HARNESS.md) | Explore integrations with external agents. |
+
+<a id="documentation"></a>
+
+### Documentation
 
 - [SDK reference](docs/SDK.md) — Load YAML directly and inspect execution results.
 - [Architecture](docs/ARCHITECTURE.md) — Explore the Composer, Builder, and runtime.

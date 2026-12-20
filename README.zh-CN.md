@@ -1,13 +1,40 @@
-<p align="right">
-  <a href="README.md"><img src="docs/lang-en.svg" alt="English" height="30"></a>
-  <a href="README.zh-CN.md"><img src="docs/lang-zh-active.svg" alt="中文" height="30"></a>
-</p>
+<div align="center">
+  <img src="docs/optharness-planet.png" width="96" alt="OPTHarness">
+  <h1>OPTHarness</h1>
+  <h2>构建、评测与持续优化面向任务的 LLM Harness</h2>
+  <p>
+    <a href="https://github.com/ANative-Lab/OPTHarness">GitHub</a> ·
+    <a href="docs/ARCHITECTURE.md">架构文档</a> ·
+    <a href="docs/SDK.md">SDK 参考</a> ·
+    <a href="examples/">示例</a>
+  </p>
+  <p>
+    <a href="README.md"><img src="docs/lang-en.svg" alt="English" height="30"></a>
+    <a href="README.zh-CN.md"><img src="docs/lang-zh-active.svg" alt="中文" height="30"></a>
+  </p>
+</div>
 
-# <img src="docs/optharness-planet.png" width="56" align="absmiddle" alt=""> OPTHarness
+## 什么是 OPTHarness
 
 **OPTHarness 是一个模块化框架，用于构建、运行和改进面向特定任务的大语言模型（LLM）Harness。**
 
-Harness 决定模型如何完成任务，包括何时制定计划、调用哪些工具、保留哪些信息，以及怎样验证结果。
+Harness 决定模型如何完成任务，包括何时制定计划、调用哪些工具、保留哪些信息，以及怎样验证结果。OPTHarness 将这些行为组织为可配置的组件，由 Composer 根据任务生成 YAML，再由 Builder 校验并导出为可安装的 Python wheel。评测结果和执行轨迹可用于后续优化。
+
+### ✨ 核心特性
+
+- 🧱 **自动构建 Harness**。用自然语言描述任务，Composer 从注册表中选择组件并生成可编辑的 YAML。
+- 🧩 **模块化组件库**。[![欢迎社区贡献](docs/contributions-welcome.svg)](#参与贡献) 组合执行、规划、上下文、记忆、工具、技能、多智能体协作、验证和停止条件九类机制。欢迎社区贡献新的组件、机制和配套测试。
+- 📦 **独立打包与复用**。将配置和运行时导出为 Python wheel，在其他项目中安装并调用 `Harness.run()`。
+- 🔍 **内置评测**。使用评测适配器和实验配置，在固定模型与预算下比较不同 Harness。
+- 🔁 **递归自我改进**。[![欢迎社区贡献](docs/contributions-welcome.svg)](#参与贡献) 使用 GEPA、OPRO、EvoPrompt、SkillOpt 和 ReasoningBank 优化提示词、技能指令或推理记忆。欢迎社区贡献优化算法和可复现的对照实验。
+- ⚙️ **模型配置**。通过兼容 OpenAI Chat Completions 的接口，分别配置 Composer 模型和目标模型。
+
+### 🚀 用 OPTHarness 可以做什么？
+
+- **构建 Harness**。向 Composer 描述任务，让它选择组件，也可以直接编写 YAML。数学题可能只需调用一次模型，而[代码修复](#代码修复示例)可能涉及复现问题、修改文件和运行回归测试。
+- **分享 Harness**。导出为 [Python wheel](#使用已有的-wheel) 后，其他项目安装这个包即可调用 `Harness.run()`，无需克隆 OPTHarness。
+- **比较不同配置**。固定模型和[评测基准](docs/BENCHMARKS.md)，每次只更换一个组件，观察分数变化。
+- **持续优化 Harness**。通过[递归自我改进（RSI）](#递归自我改进rsi)调整系统提示词、技能指令或推理记忆，再与原始版本比较。
 
 <details open>
 <summary>查看 Composer、运行时与优化器如何协作</summary>
@@ -16,20 +43,27 @@ Harness 决定模型如何完成任务，包括何时制定计划、调用哪些
 
 </details>
 
-## 用 OPTHarness 可以做什么？
+## ⚡ 快速上手
 
-- **构建 Harness**。向 Composer 描述任务，让它选择组件，也可以直接编写 YAML。数学题可能只需调用一次模型，而[代码修复](#代码修复示例)可能涉及复现问题、修改文件和运行回归测试。
-- **分享 Harness**。导出为 [Python wheel](#使用已有的-wheel) 后，其他项目安装这个包即可调用 `Harness.run()`，无需克隆 OPTHarness。
-- **比较不同配置**。固定模型和[评测基准](docs/BENCHMARKS.md)，每次只更换一个组件，观察分数变化。
-- **持续优化 Harness**。通过[递归自我改进（RSI）](#递归自我改进rsi)调整系统提示词、技能指令或推理记忆，再与原始版本比较。
+按顺序完成安装、模型配置和自动构建示例，即可运行第一个 Harness。
 
-[🚀 快速上手](#快速上手) · [🧩 组件库](#组件库) · [🔄 RSI 方法](#递归自我改进rsi) · [💻 代码修复](#代码修复示例) · [⚙️ 模型配置](#模型配置) · [📂 项目结构](#项目结构)
+- [安装](#installation)
+- [模型配置](#模型配置)
+- [自动构建 Harness](#automatic-harness-generation)
+- [组件库](#组件库)
+- [机制注册表](#机制注册表)
+- [递归自我改进（RSI）](#递归自我改进rsi)
+- [使用已有的 wheel](#使用已有的-wheel)
+- [代码修复示例](#代码修复示例)
+- [项目结构](#项目结构)
+- [教程与使用示例](#tutorial-and-use-cases)
+- [参与贡献](#参与贡献)
 
-## 快速上手
+<a id="installation"></a>
 
-下面用一道数学题演示如何构建 Harness 并从 Python 调用它。示例使用 Python 3.12 和 Bash，适用于 Linux、macOS 或 WSL2。无需安装 Docker、Node.js 或下载数据集。
+## 安装
 
-### 安装命令行工具
+下面的示例使用 Python 3.12 和 Bash，适用于 Linux、macOS 或 WSL2。运行数学示例无需 Docker、Node.js 或下载数据集。
 
 在仓库根目录打开终端，在同一个会话中执行以下命令。
 
@@ -39,7 +73,9 @@ source .venv/bin/activate
 python -m pip install -e .
 ```
 
-### 配置模型
+## 模型配置
+
+### 配置服务地址与密钥
 
 选择兼容 OpenAI Chat Completions 的服务地址，将示例地址和模型 ID 换成服务商支持的值。**Composer 模型**负责选择 Harness 配置，**目标模型**负责回答问题。两者可以使用同一个模型。
 
@@ -52,7 +88,32 @@ echo
 export OPTHARNESS_API_KEY
 ```
 
-不同模型对应的密钥及 `.env` 用法见[模型配置](#模型配置)。
+不同模型对应的密钥及 `.env` 用法见下方配置说明。
+
+### 模型选择与配置说明
+
+客户端会在 `OPTHARNESS_BASE_URL` 后追加 `/chat/completions`。生成 YAML 时使用 `OPTHARNESS_COMPOSER_MODEL`，运行示例时使用 `OPTHARNESS_TARGET_MODEL`。手写 YAML 时可以省略 Composer 模型配置。
+
+YAML 中的 `model: openai_chat` 选择通信协议，`execution` 选择执行策略，例如 `self_debug`。模型服务商和具体模型 ID 由应用配置。
+
+[模型目录](src/optharness/models/catalog.py) 按**完整模型 ID** 查找密钥。请为每个使用的模型设置相应变量。
+
+| 模型 ID | 环境变量 |
+| --- | --- |
+| `claude-sonnet-5` | `OPTHARNESS_CLAUDE_API_KEY` |
+| `gemini-3.8-flash` | `OPTHARNESS_GEMINI_API_KEY` |
+| `gpt-6.1-sol` | `OPTHARNESS_CODEX_API_KEY` |
+| 其他模型，包括示例中的 GLM | `OPTHARNESS_API_KEY` |
+
+本地开发时，可以参考 [.env.example](.env.example) 在根目录创建 `.env`，每个变量单独一行，注释另起一行。以可编辑模式安装的命令行工具会优先读取已有环境变量。**导出的 wheel 从进程环境读取配置。** 请在应用环境中导出变量，或向客户端显式传入 `base_url` 和 `api_key`。
+
+请勿把密钥写入 Git、任务描述、YAML 或 wheel。模型请求可能包含代码和工具输出，请使用获准处理该仓库内容的服务。
+
+<a id="automatic-harness-generation"></a>
+
+## 自动构建 Harness
+
+下面用一道数学题演示从任务描述到 YAML、wheel 和 Python 调用的完整流程。请先完成上方安装与模型配置，也可以使用下方的本地测试模型。
 
 <details>
 <summary>( •̀ᴗ•́ )و 没有 API 密钥也能试运行</summary>
@@ -155,43 +216,75 @@ python scripts/run_math.py
 
 ## 组件库
 
-[![HOT](docs/hot.svg)](#参与贡献) **欢迎贡献新组件！** 如果你有新的规划策略、记忆机制或验证器，欢迎提交 PR，附上最小 YAML 示例和一个能体现适用场景的测试。[查看贡献指南](#参与贡献)
+组件库按九个功能类别组织，每类控制 Harness 的一个方面，可以在 YAML 中独立选择。
 
-[组件库](src/optharness/components/) 按功能分为九类。以修复代码为例，可以用 `localize_first` 定位相关代码，再用 `test_gate` 检查补丁。
+| 组件类别 | 作用 | 适用场景 | 依赖 | 冲突 | 机制示例 |
+| --- | --- | --- | --- | --- | --- |
+| 执行 | 控制模型如何行动，以及如何响应观察结果 | 交互式任务、反复修复或多步工具调用 | `codeact` 需要支持仓库操作的工具 | `iterative` 与静态或一次性重新组合冲突 | `react`、`reflexion`、`staged`、`codeact`、`self_debug`、`iterative` |
+| 规划 | 定位相关代码，或把需求整理成有序计划 | 修改位置不明确、需求较多或边界情况复杂 | `cases_covered` 停止条件需要 `case_enumeration` 规划 | 当前没有声明冲突 | `plan_solve`、`localize_first`、`case_enumeration`、`self_planning`、`spec_extract` |
+| 上下文 | 选择任务历史和仓库证据中需要保留的部分 | 工具轨迹很长、仓库较大或需要定向检索代码 | 当前没有声明依赖 | 当前没有声明冲突 | `full`、`observation_window`、`condense`、`repo_map`、`retrieval`、`paged_memory` |
+| 记忆 | 在步骤之间保留发现或反思 | 需要复用发现，或需要保留修复经验的任务 | `reflection_log` 需要 `reflexion` 或 `staged` 执行 | 当前没有声明冲突 | `notebook`、`reflection_log` |
+| 工具 | 提供 Shell、仓库、代码导航和检查能力 | 文件查看、编辑、符号查找或安全的 Python 语法修改 | `codeact` 需要 `repository`、`code_nav` 或 `code_nav_lint` | 当前没有声明冲突 | `shell`、`repository`、`code_nav`、`code_nav_lint` |
+| 技能 | 增加特定任务的工作指引 | Bug、接口契约、安全边界或保持行为的重构 | 技能文件随包发布 | 当前没有声明冲突 | `repo_change`、`regression_first`、`contract_first`、`caller_first`、`security_boundary`、`behavior_preserve` |
+| 多智能体 | 委派独立子任务，或嵌入专门 Agent | 可以拆分，或需要专门处理子问题的工作 | 需要运行时支持委派 | 当前没有声明冲突 | `none`、`embedded_subagent`、`leader_parallel` |
+| 验证 | 根据测试、接口契约或规格检查候选补丁 | 需要可执行验证或证据验证的任何修改 | 当前没有声明依赖 | 当前没有声明冲突 | `diff_check`、`test_gate`、`reproduce_gate`、`differential`、`independent_tester`、`spec_review` |
+| 停止 | 定义运行结束前必须具备的证据 | 轻量回答、已验证的代码修改或显式案例覆盖 | `verified` 需要验证器，`cases_covered` 需要 `case_enumeration` | 当前没有声明冲突 | `natural`、`verified`、`cases_covered` |
 
-[![九类组件与五种 RSI 方法的对应关系](docs/optharness-overview.svg)](docs/optharness-overview.svg)
+机制描述和兼容规则以[机制注册表](#机制注册表)为准，完整列表和预设也见该章节。
 
-图中各组件按功能并列展示。红色箭头指向各 [RSI 方法](#递归自我改进rsi)可修改的资源。[查看大图](docs/optharness-overview.svg)
+## 机制注册表
 
-| 组件类别 | 作用 | 机制示例 |
+[注册表](src/optharness/registry/registry.json) 用配置维度和机制 ID 定位具体定义，分为两部分。
+
+- **`general`** 面向问答、数学等通用任务。五个维度分别是执行循环 `loop`、规划 `planning`、上下文压缩 `compaction`、多智能体协作 `multi_agent` 和记忆 `memory`。每个条目都说明机制的功能和适用场景。
+- **`repository`** 面向 Docker 工作区中的代码任务，包含版本、默认值、预设和机制定义。可以从 `light`、`contract`、`security`、`bugfix`、`feature`、`refactor`、`hard_search` 七种预设中选择初始组合。
+
+<details>
+<summary>查看代码仓库任务的可选机制</summary>
+
+| 维度 | 公开选项 | 作用 |
 | --- | --- | --- |
-| 执行 | 根据观察结果决定下一步操作 | `direct`、`react`、`codeact`、`self_debug` |
-| 规划 | 分解任务或定位相关代码 | `plan`、`localize_first`、`spec_extract` |
-| 上下文 | 决定模型在每一步能看到哪些消息和仓库信息 | `threshold_summary`、`observation_window`、`repo_map` |
-| 记忆 | 保存后续步骤需要的发现 | `notebook`、`reflection_log` |
-| 工具 | 提供文件查看、编辑和检查能力 | `shell`、`repository`、`code_nav_lint` |
-| 技能 | 提供特定任务的操作指引 | `regression_first`、`caller_first`、`behavior_preserve` |
-| 多智能体协作 | 委派子任务或并行执行 | `embedded_subagent`、`leader_parallel` |
-| 验证 | 检查修改是否达到预期 | `diff_check`、`test_gate`、`independent_tester` |
-| 停止条件 | 决定需要哪些证据才能结束运行 | `natural`、`verified`、`cases_covered` |
+| 模型 | `openai_chat` | 通信协议，模型 ID 和凭证由应用选择 |
+| 执行 | `react`, `reflexion`, `staged`, `codeact`, `self_debug`, `iterative` | 根据观察和检查结果采取行动 |
+| 规划 | `none`, `plan_solve`, `localize_first`, `case_enumeration`, `adapt`, `self_planning`, `clarify`, `spec_extract` | 定位代码、需求和边界情况 |
+| 记忆 | `none`, `notebook`, `reflection_log` | 在任务中保留发现 |
+| 上下文 | `full`, `observation_window`, `condense`, `repo_map`, `retrieval`, `paged_memory` | 控制可见的历史消息和仓库信息 |
+| 工具 | `shell`, `repository`, `code_nav`, `code_nav_lint` | 提供命令、编辑、导航和语法检查能力 |
+| 技能 | `none`, `repo_change`, `regression_first`, `contract_first`, `caller_first`, `security_boundary`, `behavior_preserve` | 提供特定任务指令 |
+| 验证 | `diff_check`, `test_gate`, `caller_contract`, `reproduce_gate`, `differential`, `independent_tester`, `spec_review` | 评估代码修改 |
+| 停止条件 | `natural`, `verified`, `cases_covered` | 规定结束任务所需的证据 |
+| 重试 | `backoff` | 处理临时模型调用失败 |
 
-配置字段、代码任务预设和公开机制列表见[机制注册表](#机制注册表)。
+</details>
+
+### 注册表如何指导选择
+
+[Composer](src/optharness/composer/) 先选择预设，再按任务需求覆盖最多三个维度。注册表条目可以声明适用场景、依赖和冲突。例如，`repository.mechanisms.execution.iterative` 包含以下字段。
+
+```json
+{
+  "implementation": "iterative",
+  "cost": "medium",
+  "requires": { "stopping": ["verified"] },
+  "conflicts": { "recompose": ["static", "recompose_once"] }
+}
+```
+
+Builder 在导出前检查这些约束。运行时通过 `implementation` 定位[组件代码](src/optharness/components/)。这里的 `iterative` 最多尝试三次，要求停止条件为 `verified`。检查失败也可能被记录为验证证据，因此接受补丁前仍需查看验证结果。
 
 ## 递归自我改进（RSI）
 
-[![HOT](docs/hot.svg)](#参与贡献) **欢迎一起扩充 RSI 算法库！** 你可以[贡献新的优化算法](#参与贡献)，也可以分享可复现的对照实验。请说明方法修改了哪类资源，以及在相同预算下与基线相比的表现。
+OPTHarness 当前包含五种面向资源的进化策略。它们使用固定执行器，在开发集上选择修订版本，并且不让测试数据进入优化过程。
 
-OPTHarness 实现了五种优化方法。每种方法固定底层模型，更新 Harness 中的一类资源。实验运行器根据开发集分数选择候选版本，再用留出的测试集评估最终效果。
+| 方法 | 进化对象 | 进化策略 | 选择方式与代价 | 社区贡献 |
+| --- | --- | --- | --- | --- |
+| GEPA | 系统提示词 | 按任务维护非支配前沿，根据训练证据改写父提示词，再用训练小批量筛选。 | 中到高。多次提示词评估，并在 Dev 上选择。 | 新的提示词搜索变体和可复现对照实验。 |
+| OPRO | 系统提示词 | 根据带分数的历史指令和轨迹，每轮提出两个候选。 | 中到高。候选需要在 Train 和 Dev 上评估。 | 更好的历史策略和候选生成策略。 |
+| EvoPrompt | 系统提示词 | 四成员种群、锦标赛选择、交叉、变异和精英保留。 | 高。每代评估多个变体。 | 新的种群算子和预算感知变体。 |
+| SkillOpt | 技能指令 | 反思驱动的技能编辑，仅在 Dev 严格提升时保留。 | 中。增加反思和候选评估调用。 | 新的技能适配器和任务指令模板。 |
+| ReasoningBank | 推理记忆 | 从 Train 结果提炼经验，测试时通过冻结的 BM25 记忆检索。 | 中。需要离线构建记忆和执行检索。 | 新的记忆提取和检索策略。 |
 
-| 方法 | 优化对象 | 如何利用历史运行结果 |
-| --- | --- | --- |
-| GEPA | 系统提示词 | 保留在不同任务上表现出色的提示词，用小批量训练样本初筛修改方案，再在开发集上评估。 |
-| OPRO | 系统提示词 | 根据历史指令、训练得分和执行轨迹生成新指令。 |
-| EvoPrompt | 系统提示词 | 选择父代提示词，进行交叉和变异，将表现较好的候选保留到下一轮。 |
-| SkillOpt | 技能指令 | 分析训练中的成功和失败案例，修订技能指令。 |
-| ReasoningBank | 推理记忆 | 从答对和答错的训练样本中提炼经验。测试时用 BM25 从冻结的记忆库中检索相关经验。 |
-
-这些方法经过 [OPTHarness 适配](docs/ALGORITHMS.md)。要在相同执行器上比较五种方法，请使用[对照实验配置](configs/experiments/controlled_smoke.yaml)。ReasoningBank 需要 `independent-v0.5`。
+这些方法是 OPTHarness 的适配实现，并明确限定各自可以修改的资源。版本细节和限制见[算法说明](docs/ALGORITHMS.md)。
 
 ## 使用已有的 wheel
 
@@ -322,64 +415,21 @@ cat changes.patch
 
 应用补丁前，请先检查修改内容，确认本地代码版本与镜像一致。
 
-## 模型配置
+## 结果快照
 
-客户端会在 `OPTHARNESS_BASE_URL` 后追加 `/chat/completions`。生成 YAML 时使用 `OPTHARNESS_COMPOSER_MODEL`，运行示例时使用 `OPTHARNESS_TARGET_MODEL`。手写 YAML 时可以省略 Composer 模型配置。
+第 10 页展示了四个 benchmark 上的得分。OPTHarness 在 LAB、WorkBuddy Office 和 WorkBuddy Web 上得分最高，在 JobBench Main 上比 Claude Code 低 0.44 分。
 
-YAML 中的 `model: openai_chat` 选择通信协议，`execution` 选择执行策略，例如 `self_debug`。模型服务商和具体模型 ID 由应用配置。
+| Benchmark | OPTHarness | Claude Code | Codex | Pi |
+| --- | ---: | ---: | ---: | ---: |
+| JobBench Main | 31.893 | 32.331 | 29.120 | 30.120 |
+| LAB | **84.610** | 62.700 | 71.570 | 72.880 |
+| WorkBuddy Office | **83.670** | 79.360 | 82.210 | 81.020 |
+| WorkBuddy Web | **79.860** | 60.700 | 63.910 | 75.860 |
 
-[模型目录](src/optharness/models/catalog.py) 按**完整模型 ID** 查找密钥。请为每个使用的模型设置相应变量。
+<sub>来源：OPTHarness Benchmarks Updated，第 10 页，2026 年 12 月。得分按演示文稿图表记录展示。</sub>
 
-| 模型 ID | 环境变量 |
-| --- | --- |
-| `claude-sonnet-5` | `OPTHARNESS_CLAUDE_API_KEY` |
-| `gemini-3.8-flash` | `OPTHARNESS_GEMINI_API_KEY` |
-| `gpt-6.1-sol` | `OPTHARNESS_CODEX_API_KEY` |
-| 其他模型，包括示例中的 GLM | `OPTHARNESS_API_KEY` |
+<a id="快速上手"></a>
 
-本地开发时，可以参考 [.env.example](.env.example) 在根目录创建 `.env`，每个变量单独一行，注释另起一行。以可编辑模式安装的命令行工具会优先读取已有环境变量。**导出的 wheel 从进程环境读取配置。** 请在应用环境中导出变量，或向客户端显式传入 `base_url` 和 `api_key`。
-
-请勿把密钥写入 Git、任务描述、YAML 或 wheel。模型请求可能包含代码和工具输出，请使用获准处理该仓库内容的服务。
-
-## 机制注册表
-
-[注册表](src/optharness/registry/registry.json) 用配置维度和机制 ID 定位具体定义，分为两部分。
-
-- **`general`** 面向问答、数学等通用任务。五个维度分别是执行循环 `loop`、规划 `planning`、上下文压缩 `compaction`、多智能体协作 `multi_agent` 和记忆 `memory`。每个条目都说明机制的功能和适用场景。
-- **`repository`** 面向 Docker 工作区中的代码任务，包含版本、默认值、预设和机制定义。可以从 `light`、`contract`、`security`、`bugfix`、`feature`、`refactor`、`hard_search` 七种预设中选择初始组合。
-
-<details>
-<summary>查看代码仓库任务的可选机制</summary>
-
-| 维度 | 公开选项 | 作用 |
-| --- | --- | --- |
-| 模型 | `openai_chat` | 通信协议，模型 ID 和凭证由应用选择 |
-| 执行 | `react`, `reflexion`, `staged`, `codeact`, `self_debug`, `iterative` | 根据观察和检查结果采取行动 |
-| 规划 | `none`, `plan_solve`, `localize_first`, `case_enumeration`, `adapt`, `self_planning`, `clarify`, `spec_extract` | 定位代码、需求和边界情况 |
-| 记忆 | `none`, `notebook`, `reflection_log` | 在任务中保留发现 |
-| 上下文 | `full`, `observation_window`, `condense`, `repo_map`, `retrieval`, `paged_memory` | 控制可见的历史消息和仓库信息 |
-| 工具 | `shell`, `repository`, `code_nav`, `code_nav_lint` | 提供命令、编辑、导航和语法检查能力 |
-| 技能 | `none`, `repo_change`, `regression_first`, `contract_first`, `caller_first`, `security_boundary`, `behavior_preserve` | 提供特定任务指令 |
-| 验证 | `diff_check`, `test_gate`, `caller_contract`, `reproduce_gate`, `differential`, `independent_tester`, `spec_review` | 评估代码修改 |
-| 停止条件 | `natural`, `verified`, `cases_covered` | 规定结束任务所需的证据 |
-| 重试 | `backoff` | 处理临时模型调用失败 |
-
-</details>
-
-### 注册表如何指导选择
-
-[Composer](src/optharness/composer/) 先选择预设，再按任务需求覆盖最多三个维度。注册表条目可以声明适用场景、依赖和冲突。例如，`repository.mechanisms.execution.iterative` 包含以下字段。
-
-```json
-{
-  "implementation": "iterative",
-  "cost": "medium",
-  "requires": { "stopping": ["verified"] },
-  "conflicts": { "recompose": ["static", "recompose_once"] }
-}
-```
-
-Builder 在导出前检查这些约束。运行时通过 `implementation` 定位[组件代码](src/optharness/components/)。这里的 `iterative` 最多尝试三次，要求停止条件为 `verified`。检查失败也可能被记录为验证证据，因此接受补丁前仍需查看验证结果。
 
 ## 项目结构
 
@@ -455,7 +505,20 @@ src/optharness/
 
 </details>
 
-## 参考文档
+<a id="tutorial-and-use-cases"></a>
+
+## 教程与使用示例
+
+| 资源 | 内容 |
+| --- | --- |
+| [自动构建 Harness](#automatic-harness-generation) | 从数学任务生成 YAML，导出 wheel 并运行。 |
+| [使用已有的 wheel](#使用已有的-wheel) | 安装示例 Harness 并集成到 Python 项目。 |
+| [代码修复示例](#代码修复示例) | 在 Docker 工作区中修复问题并收集补丁。 |
+| [外部 Harness 适配](docs/EXTERNAL_HARNESS.md) | 了解外部 Agent 的集成方式。 |
+
+<a id="参考文档"></a>
+
+### 参考文档
 
 - [SDK 参考](docs/SDK.md)介绍如何直接加载 YAML 和查看运行结果。
 - [架构说明](docs/ARCHITECTURE.md)介绍 Composer、Builder 和运行时如何协作。
