@@ -1,6 +1,9 @@
-# <img src="docs/optharness-planet.png" width="56" align="absmiddle" alt=""> OPTHarness
+<p align="right">
+  <a href="README.md"><img src="docs/lang-en.svg" alt="English" height="30"></a>
+  <a href="README.zh-CN.md"><img src="docs/lang-zh-active.svg" alt="中文" height="30"></a>
+</p>
 
-[English](README.md) | **简体中文**
+# <img src="docs/optharness-planet.png" width="56" align="absmiddle" alt=""> OPTHarness
 
 **OPTHarness 是一个模块化框架，用于构建、运行和改进面向特定任务的大语言模型（LLM）Harness。**
 
