@@ -25,3 +25,4 @@ data/
 data/native_extended_v1/.sources/
 runs/controlled_*/
 runs/controlled_*.log
+.idea/
