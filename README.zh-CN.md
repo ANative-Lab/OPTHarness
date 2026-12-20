@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/optharness-planet.png" width="96" alt="OPTHarness">
   <h1>OPTHarness</h1>
-  <h2>构建、评测与持续优化面向任务的 LLM Harness</h2>
+  <h2>打造你的专属 Harness</h2>
   <p>
     <a href="https://github.com/ANative-Lab/OPTHarness">GitHub</a> ·
     <a href="docs/ARCHITECTURE.md">架构文档</a> ·

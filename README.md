@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/optharness-planet.png" width="96" alt="OPTHarness">
   <h1>OPTHarness</h1>
-  <h2>Building, Evaluating, and Improving Task-Specific LLM Harnesses</h2>
+  <h2>Your Task. Your Harness.</h2>
   <p>
     <a href="https://github.com/ANative-Lab/OPTHarness">GitHub</a> ·
     <a href="docs/ARCHITECTURE.md">Architecture</a> ·
