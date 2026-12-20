@@ -199,16 +199,16 @@ These examples repackage archived wheels under new names. The Pi and Codex YAML 
 
 If someone sends you an exported wheel, you can use it in your own Python application without cloning OPTHarness or installing the CLI. The wheel includes the resolved configuration, selected mechanisms, registry entries, runtime, and model client. You can leave the original YAML and Git history on the build machine.
 
-For example, install the [WorkBuddy Code wheel](demo/harnesses/workbuddy_code_harness-1.0.0-py3-none-any.whl) from the directory where you saved it. Use Python 3.10 or later.
+From the repository root, install [Harness1](examples/Harness1/Harness1-1.0.0-py3-none-any.whl) with Python 3.10 or later.
 
 ```bash
-python -m pip install ./workbuddy_code_harness-1.0.0-py3-none-any.whl
+python -m pip install examples/Harness1/Harness1-1.0.0-py3-none-any.whl
 ```
 
 Import the package and create an instance.
 
 ```python
-from workbuddy_code_harness import Harness
+from Harness1 import Harness
 
 harness = Harness(model="glm-5.3-flash")
 ```
@@ -220,7 +220,7 @@ Creating the instance makes no model requests. **The runtime starts on the first
 | General | `harness.run(task)` | Python and the wheel’s dependencies |
 | Repository | `harness.run(task, image="your-repo:latest")` | Node.js 22+, Docker, a local task image, and a model that supports tool calls |
 
-The WorkBuddy wheel is a repository harness. Its Docker image contains **the code you want the agent to edit**. With a suitable local image, continue in the same Python session.
+Harness1 runs tasks in a Docker workspace. Its Docker image contains **the code you want the agent to edit**. With a suitable local image, continue in the same Python session.
 
 ```python
 task = "Fix average([]) in stats.py so it returns 0. Add a regression test."
@@ -310,7 +310,7 @@ python run_average.py
 cat changes.patch
 ```
 
-Review the patch before applying it to a matching checkout. To run the existing WorkBuddy wheel against official tasks, see the [WorkBuddy Code demo](demo/README.md).
+Review the patch before applying it to a matching checkout.
 
 ## Model configuration
 
@@ -373,13 +373,12 @@ The Builder checks these constraints before export. At runtime, `implementation`
 
 ## Project structure
 
-Start with [scripts/run_math.py](scripts/run_math.py) to call an installed wheel, [demo/scripts/runner.py](demo/scripts/runner.py) to see how WorkBuddy tasks run, or [src/optharness/cli/main.py](src/optharness/cli/main.py) to trace the `compose` and `export` commands.
+Start with [scripts/run_math.py](scripts/run_math.py) to call an installed wheel, [the WorkBuddy integration](src/optharness/benchmarks/workbuddy/) to see how coding tasks run, or [src/optharness/cli/main.py](src/optharness/cli/main.py) to trace the `compose` and `export` commands.
 
 ```text
 OPTHarness/
 ├── configs/                  Experiment configurations
 │   └── experiments/          Benchmark, model, budget, and optimization settings
-├── demo/                     WorkBuddy Code evaluation using an exported wheel
 ├── docs/                     Architecture, SDK, API, and evaluation guides
 ├── examples/                 Harness1 through Harness5, each with YAML and a wheel
 ├── scripts/                  Dataset preparation and harness launch scripts
@@ -392,14 +391,13 @@ OPTHarness/
 │   └── index.html            Dashboard served by FastAPI
 ├── dist/sdk/                 Generated wheels from optharness export
 ├── runs/                     Local experiment databases, logs, and saved YAML
-├── tmp/                      Local scratch files
 ├── .env.example              Model and API configuration template
 ├── pyproject.toml            Package metadata, dependencies, and CLI entry point
 ├── README.md                 Setup instructions and usage examples
 └── README.zh-CN.md           Simplified Chinese guide
 ```
 
-Generated directories such as `dist/sdk/`, `runs/`, and `demo/results/` may be absent in a fresh clone. The trees omit virtual environments, caches, and Git metadata.
+Generated directories such as `dist/sdk/` and `runs/` may be absent in a fresh clone. The trees omit virtual environments, caches, and Git metadata.
 
 <details>
 <summary>Inside src/optharness/ — composition, packaging, and execution</summary>
@@ -443,38 +441,6 @@ src/optharness/
 ├── api/                      FastAPI routes for the dashboard and analysis
 ├── harness/                  Compatibility imports for earlier package versions
 └── sdk.py                    Public Python API for loading YAML and exporting wheels
-```
-
-</details>
-
-<details>
-<summary>Inside demo/ — WorkBuddy Code tasks, runner, and results</summary>
-
-The [demo guide](demo/README.md) explains how to prepare the selected tasks and run the official verifier. The demo imports the installed wheel. The main platform's WorkBuddy integration lives in [src/optharness/benchmarks/workbuddy/](src/optharness/benchmarks/workbuddy/).
-
-```text
-demo/
-├── config.yaml               Task IDs, model, request settings, and concurrency
-├── harnesses/                Exported WorkBuddy wheel and matching YAML
-├── data/wb-bench-code-v1.0/  Local dataset subset prepared by scripts/prepare.py
-│   ├── shared/               Shared verifier resources
-│   └── tasks/                Task instructions, environments, and grading files
-├── scripts/
-│   ├── prepare.py            Copies selected tasks and updates dataset metadata
-│   ├── check_env.py          Checks the SDK, runtime dependencies, and task files
-│   ├── runner.py             Instantiates Harness, runs each task, and saves patches
-│   ├── evaluator.py          Applies patches and runs the official CompositeVerifier
-│   └── report.py             Summarizes scores, usage, timings, and failures
-├── results/<run_id>/         Generated reports and configuration for one run
-│   ├── report.md             Human-readable scores and test failures
-│   ├── summary.json          Aggregate metrics by difficulty
-│   ├── summary.csv           One row per task
-│   └── tasks/<task_id>/      Patch, trajectory, logs, and verification results
-│       └── trial/            Raw Harbor and verifier artifacts
-├── run.py                    CLI for single tasks, batches, and resumed runs
-├── run_wsl.sh                WSL launcher
-├── requirements.txt          Demo dependencies
-└── test_demo.py              Offline checks for task selection and retries
 ```
 
 </details>

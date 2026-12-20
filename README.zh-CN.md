@@ -201,16 +201,16 @@ OPTHarness 实现了五种优化方法。每种方法固定底层模型，更新
 
 拿到导出的 wheel 后，可以直接在 Python 项目中安装使用，无需克隆仓库或安装 OPTHarness 命令行工具。包内包含解析后的配置、选定机制、注册表条目、运行时和模型客户端，无需携带原始 YAML 或 Git 历史。
 
-以 [WorkBuddy Code wheel](demo/harnesses/workbuddy_code_harness-1.0.0-py3-none-any.whl) 为例，在保存该文件的目录中使用 Python 3.10 或更高版本安装。
+在仓库根目录使用 Python 3.10 或更高版本安装 [Harness1](examples/Harness1/Harness1-1.0.0-py3-none-any.whl)。
 
 ```bash
-python -m pip install ./workbuddy_code_harness-1.0.0-py3-none-any.whl
+python -m pip install examples/Harness1/Harness1-1.0.0-py3-none-any.whl
 ```
 
 导入包并创建实例。
 
 ```python
-from workbuddy_code_harness import Harness
+from Harness1 import Harness
 
 harness = Harness(model="glm-5.3-flash")
 ```
@@ -222,7 +222,7 @@ harness = Harness(model="glm-5.3-flash")
 | 通用任务 | `harness.run(task)` | Python 及 wheel 声明的依赖 |
 | 代码仓库任务 | `harness.run(task, image="your-repo:latest")` | Node.js 22+、Docker、本地任务镜像和支持工具调用的模型 |
 
-WorkBuddy 属于代码仓库任务。Docker 镜像中需要包含待修改的代码。准备好镜像后，在同一个 Python 会话中继续运行。
+Harness1 在 Docker 工作区中执行代码仓库任务。Docker 镜像中需要包含待修改的代码。准备好镜像后，在同一个 Python 会话中继续运行。
 
 ```python
 task = "Fix average([]) in stats.py so it returns 0. Add a regression test."
@@ -312,7 +312,7 @@ python run_average.py
 cat changes.patch
 ```
 
-应用补丁前，请先检查修改内容，确认本地代码版本与镜像一致。要用现成的 wheel 运行官方任务，请参考 [WorkBuddy Code 演示](demo/README.md)。
+应用补丁前，请先检查修改内容，确认本地代码版本与镜像一致。
 
 ## 模型配置
 
@@ -375,13 +375,12 @@ Builder 在导出前检查这些约束。运行时通过 `implementation` 定位
 
 ## 项目结构
 
-要了解如何调用已安装的 wheel，请从 [scripts/run_math.py](scripts/run_math.py) 开始。要看 WorkBuddy 如何运行任务，请读 [demo/scripts/runner.py](demo/scripts/runner.py)。要跟踪 `compose` 和 `export` 的调用过程，请读 [命令行入口](src/optharness/cli/main.py)。
+要了解如何调用已安装的 wheel，请从 [scripts/run_math.py](scripts/run_math.py) 开始。要看 WorkBuddy 如何运行任务，请读 [WorkBuddy 集成代码](src/optharness/benchmarks/workbuddy/)。要跟踪 `compose` 和 `export` 的调用过程，请读 [命令行入口](src/optharness/cli/main.py)。
 
 ```text
 OPTHarness/
 ├── configs/                  实验配置
 │   └── experiments/          评测基准、模型、预算和优化设置
-├── demo/                     使用导出的 wheel 评测 WorkBuddy Code
 ├── docs/                     架构、SDK、API 和评测指南
 ├── examples/                 Harness1 至 Harness5，每个目录包含 YAML 与配套 wheel
 ├── scripts/                  数据集准备和 Harness 启动脚本
@@ -394,14 +393,13 @@ OPTHarness/
 │   └── index.html            FastAPI 提供的仪表板首页
 ├── dist/sdk/                 执行 optharness export 生成的 wheel
 ├── runs/                     本地实验数据库、日志和 YAML
-├── tmp/                      本地临时文件
 ├── .env.example              模型与 API 配置模板
 ├── pyproject.toml            包元数据、依赖与命令行入口
 ├── README.md                 英文首页与使用示例
 └── README.zh-CN.md           简体中文说明
 ```
 
-新克隆的仓库可能没有 `dist/sdk/`、`runs/` 和 `demo/results/` 等生成目录。下方省略了虚拟环境、缓存和 Git 元数据。
+新克隆的仓库可能没有 `dist/sdk/` 和 `runs/` 等生成目录。下方省略了虚拟环境、缓存和 Git 元数据。
 
 <details>
 <summary>src/optharness/ 的组成、打包和运行逻辑</summary>
@@ -445,38 +443,6 @@ src/optharness/
 ├── api/                      仪表板和分析服务的 FastAPI 路由
 ├── harness/                  兼容旧版包的导入路径
 └── sdk.py                    加载 YAML 和导出 wheel 的 Python 接口
-```
-
-</details>
-
-<details>
-<summary>demo/ 的任务、运行器和评测结果</summary>
-
-[演示指南](demo/README.md) 说明如何准备任务并运行官方验证器。演示程序导入已安装的 wheel，主平台的 WorkBuddy 集成代码位于 [src/optharness/benchmarks/workbuddy/](src/optharness/benchmarks/workbuddy/)。
-
-```text
-demo/
-├── config.yaml               任务 ID、模型、请求参数和并发设置
-├── harnesses/                导出的 WorkBuddy wheel 及配套 YAML
-├── data/wb-bench-code-v1.0/  由 scripts/prepare.py 准备的数据子集
-│   ├── shared/               验证器共享资源
-│   └── tasks/                任务说明、环境和评分文件
-├── scripts/
-│   ├── prepare.py            复制选定任务并更新数据集元信息
-│   ├── check_env.py          检查 SDK、运行依赖和任务文件
-│   ├── runner.py             创建 Harness 实例、执行任务并保存补丁
-│   ├── evaluator.py          应用补丁并运行官方 CompositeVerifier
-│   └── report.py             汇总分数、用量、耗时和失败信息
-├── results/<run_id>/         单次运行的报告和配置
-│   ├── report.md             分数和测试失败详情
-│   ├── summary.json          按难度汇总的指标
-│   ├── summary.csv           每个任务一行
-│   └── tasks/<task_id>/      补丁、轨迹、日志和验证结果
-│       └── trial/            Harbor 和验证器的原始输出
-├── run.py                    运行单个或批量任务，恢复中断的运行
-├── run_wsl.sh                WSL 启动脚本
-├── requirements.txt          演示程序依赖
-└── test_demo.py              任务选择和重试逻辑的离线检查
 ```
 
 </details>
