@@ -153,6 +153,8 @@ The expected answer is **36**. Call `harness.run()` again to try a different que
 
 ## Component library
 
+[![HOT](docs/hot.svg)](#contributing) **We welcome new components!** Have a planning strategy, memory mechanism, or verifier to share? Include a minimal YAML example and a test that shows when it helps. [How to contribute](#contributing)
+
 The [component library](src/optharness/components/) groups mechanisms into nine families. Each family controls one aspect of how a harness runs a task. For example, a coding harness can use `localize_first` to find relevant code and `test_gate` to check the resulting patch.
 
 [![Nine component families and their RSI targets. GEPA, OPRO, and EvoPrompt edit the system prompt. ReasoningBank updates reasoning memory. SkillOpt revises skill instructions.](docs/optharness-overview.svg)](docs/optharness-overview.svg)
@@ -174,6 +176,8 @@ The diagram groups components by function. Red arrows show which resources the [
 See the [mechanism registry](#mechanism-registry) for configuration keys, coding presets, and the full list of public repository mechanisms.
 
 ## Recursive self-improvement (RSI)
+
+[![HOT](docs/hot.svg)](#contributing) **Help us expand the RSI library!** [Contribute an optimizer](#contributing) or share a reproducible comparison. Tell us which resource the method changes and how it performs against a baseline under the same budget.
 
 OPTHarness implements five methods for improving a harness across runs. Each method updates one harness resource while keeping the underlying model fixed. The experiment runner uses development scores to select a candidate, then evaluates the selected version on held-out test data.
 

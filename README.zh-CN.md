@@ -155,6 +155,8 @@ python scripts/run_math.py
 
 ## 组件库
 
+[![HOT](docs/hot.svg)](#参与贡献) **欢迎贡献新组件！** 如果你有新的规划策略、记忆机制或验证器，欢迎提交 PR，附上最小 YAML 示例和一个能体现适用场景的测试。[查看贡献指南](#参与贡献)
+
 [组件库](src/optharness/components/) 按功能分为九类。以修复代码为例，可以用 `localize_first` 定位相关代码，再用 `test_gate` 检查补丁。
 
 [![九类组件与五种 RSI 方法的对应关系](docs/optharness-overview.svg)](docs/optharness-overview.svg)
@@ -176,6 +178,8 @@ python scripts/run_math.py
 配置字段、代码任务预设和公开机制列表见[机制注册表](#机制注册表)。
 
 ## 递归自我改进（RSI）
+
+[![HOT](docs/hot.svg)](#参与贡献) **欢迎一起扩充 RSI 算法库！** 你可以[贡献新的优化算法](#参与贡献)，也可以分享可复现的对照实验。请说明方法修改了哪类资源，以及在相同预算下与基线相比的表现。
 
 OPTHarness 实现了五种优化方法。每种方法固定底层模型，更新 Harness 中的一类资源。实验运行器根据开发集分数选择候选版本，再用留出的测试集评估最终效果。
 
