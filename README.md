@@ -1,6 +1,4 @@
-![OPTHarness](docs/optharness-logo.png)
-
-# What is OPTHarness?
+# <img src="docs/optharness-planet.png" width="56" align="absmiddle" alt=""> OPTHarness
 
 **OPTHarness is a modular framework for building, running, and improving task-specific LLM harnesses.**
 
