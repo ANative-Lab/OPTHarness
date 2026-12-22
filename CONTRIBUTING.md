@@ -1,15 +1,15 @@
-# Contributing to OPTRSI
+# Contributing to OptHarness
 
-Thank you for contributing to **OPTRSI**! This guide explains how to report issues, propose new components, and submit Pull Requests.
+Thank you for contributing to **OptHarness**! This guide explains how to report issues, propose new components, and submit Pull Requests.
 
-All contributions to OPTRSI are licensed under the **MIT License**. If you are using a Coding Agent, ensure it reads [`AGENTS.md`](AGENTS.md) and [`docs/OPENSOURCE_SPEC.md`](docs/OPENSOURCE_SPEC.md) before making changes.
+All contributions to OptHarness are licensed under the **MIT License**. If you are using a Coding Agent, ensure it reads [`AGENTS.md`](AGENTS.md) and [`docs/OPENSOURCE_SPEC.md`](docs/OPENSOURCE_SPEC.md) before making changes.
 
 ---
 
 ## 1. Core Principles
 
 - **English Only**: All issues, Pull Requests, commit messages, documentation (`README.md`, `docs/`), templates, docstrings, and code comments must be written in English.
-- **Unified Project Identity**: Use `OPTRSI` (`optrsi` CLI/package, `OPTRSI_*` environment variables) consistently.
+- **Unified Project Identity**: Use `OptHarness` in prose/docs/UI (`optharness` for Python package/CLI, `OPTHARNESS_*` for environment variables).
 - **Public & Reproducible**: Never commit API keys, `.env` files, private endpoints, or runtime artifacts (`runs/`, `data/`). Public benchmark workflows must work from a clean clone using public upstream sources.
 - **Respectful Collaboration**: Follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
@@ -20,13 +20,13 @@ All contributions to OPTRSI are licensed under the **MIT License**. If you are u
 Before opening an issue, search existing issues to avoid duplicates. Use the structured templates in `.github/ISSUE_TEMPLATE/`:
 
 1. **Bug Report (`bug_report.yml`)**:
-   - Include minimal reproduction steps (prefer `local-heuristic` + `--data-source fixture` when possible).
-   - Provide your OS, Python version, OPTRSI commit hash, and installed extras.
+   - Include minimal reproduction steps (prefer `local-heuristic` + `--data-source fixture` or `tests/fixtures/harnesses/direct.yaml` when possible).
+   - Provide your OS, Python version, OptHarness commit hash, and installed extras.
    - Redact all API keys, tokens, and private URLs from logs.
 2. **Feature Request (`feature_request.yml`)**:
    - Clearly describe the problem, proposed behavior/API, and alternatives considered.
-3. **New Algorithm / Benchmark / Harness Proposal (`new_component.yml`)**:
-   - Open a proposal before implementing large integrations so maintainers can align on interfaces, dataset licensing, and offline CI testing.
+3. **New Component / Algorithm / Benchmark / Harness Proposal (`new_component.yml`)**:
+   - Open a proposal before implementing large integrations so maintainers can align on interfaces, registry schema, dataset licensing, and offline CI testing.
 
 > **Security issues**: Do **not** open a public issue for security vulnerabilities. Follow [`SECURITY.md`](SECURITY.md) to report them privately.
 
@@ -34,11 +34,11 @@ Before opening an issue, search existing issues to avoid duplicates. Use the str
 
 ## 3. Development Setup
 
-OPTRSI targets Python `>=3.10` (Python `3.12` recommended) on Linux, macOS, or Windows WSL2.
+OptHarness targets Python `>=3.10` (Python `3.12` recommended) on Linux, macOS, or Windows WSL2.
 
 ```bash
-git clone https://github.com/<your-username>/OPTRSI.git
-cd OPTRSI
+git clone https://github.com/<your-username>/OptHarness.git
+cd OptHarness
 
 python3 -m venv .venv
 source .venv/bin/activate
@@ -71,7 +71,8 @@ Examples: `feat/provider-config`, `fix/native-data-script`, `docs/extending-guid
 - Do **not** mass-reformat untouched legacy files inside a feature or bugfix PR.
 - Follow PEP 8 (4-space indentation, no semicolon-packed statements) for all new and modified Python files.
 - Keep regular file permissions at `0644` (only executable scripts with a shebang may use `0755`).
-- Place runnable workflows in `src/optrsi/cli/` or `scripts/`, never in `tests/`.
+- Place new harness architecture modules under `src/optharness/{registry,components,composer,builder,exporter,runtime}/` (not legacy `src/optharness/harness/`).
+- Place runnable workflows in `src/optharness/cli/` or `scripts/`, never in `tests/`.
 - Update relevant documentation (`README.md`, `docs/`, `.env.example`, `CHANGELOG.md`) in the same PR when behavior or configuration changes.
 
 ### Step 3: Run the Mandatory Verification Gate
@@ -82,8 +83,8 @@ Every PR must pass offline checks without real API keys:
 python -m pytest
 
 # 2. Offline end-to-end CLI smoke check
-OPTRSI_TARGET_MODEL=local-heuristic OPTRSI_WORKER_MODEL=local-heuristic \
-  optrsi experiment run --algorithm skillopt --benchmark searchqa \
+OPTHARNESS_TARGET_MODEL=local-heuristic OPTHARNESS_WORKER_MODEL=local-heuristic \
+  optharness experiment run --algorithm skillopt --benchmark searchqa \
   --mode pilot --data-source fixture
 
 # 3. Whitespace and hygiene check
@@ -111,15 +112,16 @@ Push your branch and open a PR targeting `main`. Fill out every section of [`.gi
 
 ---
 
-## 5. Extending OPTRSI
+## 5. Extending OptHarness
 
-| Extension Point | Base Class | Registration |
+| Extension Point | Location / Base Class | Registration |
 | :--- | :--- | :--- |
-| RSI Algorithm | `RSIAlgorithm` in `src/optrsi/algorithms/base.py` | `src/optrsi/algorithms/catalog.py` |
-| Benchmark | `Benchmark` in `src/optrsi/benchmarks/base.py` | `src/optrsi/benchmarks/catalog.py` |
-| External Harness | `ExternalHarnessAgent` in `src/optrsi/out_harness/base.py` | `src/optrsi/out_harness/registry.py` |
+| Harness Component | `src/optharness/components/<dimension>/` | `src/optharness/registry/registry.json` |
+| RSI Algorithm | `RSIAlgorithm` in `src/optharness/algorithms/base.py` | `src/optharness/algorithms/catalog.py` |
+| Benchmark | `Benchmark` in `src/optharness/benchmarks/base.py` | `src/optharness/benchmarks/catalog.py` |
+| External Harness | `ExternalHarnessAgent` in `src/optharness/out_harness/base.py` | `src/optharness/out_harness/registry.py` |
 
-When adding an algorithm or benchmark:
+When adding a component, algorithm, or benchmark:
 - Cite the original paper/dataset and verify license compatibility with MIT.
 - Include offline unit tests (`tests/`) that run without external API keys.
 - Document any engineering differences from upstream implementations.

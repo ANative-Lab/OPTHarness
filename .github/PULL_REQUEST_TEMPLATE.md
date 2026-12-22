@@ -27,8 +27,8 @@
 
 ```bash
 python -m pytest
-OPTRSI_TARGET_MODEL=local-heuristic OPTRSI_WORKER_MODEL=local-heuristic \
-  optrsi experiment run --algorithm skillopt --benchmark searchqa \
+OPTHARNESS_TARGET_MODEL=local-heuristic OPTHARNESS_WORKER_MODEL=local-heuristic \
+  optharness experiment run --algorithm skillopt --benchmark searchqa \
   --mode pilot --data-source fixture
 git diff --check
 ```
@@ -37,8 +37,8 @@ git diff --check
 
 - [ ] Changes follow [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - [ ] All documentation, comments, and PR text are in **English** (no Chinese docs).
-- [ ] Project naming consistently uses `OPTRSI` (`optrsi` / `OPTRSI_*`).
-- [ ] No secrets, `.env` files, private relay URLs, or generated `runs/` / `data/` artifacts are included.
+- [ ] Project naming consistently uses `OptHarness` (`optharness` package/CLI, `OPTHARNESS_*` env vars).
+- [ ] No secrets, `.env` files, private relay URLs, or generated `runs/` / `data/` / `dist/` artifacts are included.
 - [ ] File permissions are `0644` for regular files (only executable scripts with a shebang use `0755`).
 - [ ] Relevant docs (`README.md`, `docs/`, `.env.example`, `CHANGELOG.md`) are updated if behavior or configuration changed.
 - [ ] Diff is strictly scoped to this task without unrelated legacy reformatting.

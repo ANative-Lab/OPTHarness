@@ -1,5 +1,5 @@
 name: Feature Request
-description: Propose a new feature, enhancement, or developer experience improvement
+description: Propose a new feature, enhancement, or developer experience improvement in OptHarness
 title: "[Feature]: "
 labels: ["enhancement", "triage"]
 body:
@@ -20,7 +20,7 @@ body:
     id: proposal
     attributes:
       label: Proposed Solution
-      description: Describe the API, CLI, configuration, or UX behavior you have in mind.
+      description: Describe the API, CLI, YAML schema, configuration, or UX behavior you have in mind.
     validations:
       required: true
 
@@ -35,7 +35,9 @@ body:
     attributes:
       label: Target Area
       options:
-        - Harness Architecture / Mechanisms
+        - Composer / Builder / Exporter / SDK
+        - Harness Components & Registry
+        - Runtime (Python / Node.js / Docker)
         - Experiment Runner & Evaluation
         - Model Client & Provider Routing
         - CLI & Developer Workflow

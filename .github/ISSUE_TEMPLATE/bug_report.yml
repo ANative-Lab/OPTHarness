@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a reproducible bug or unexpected behavior in OPTRSI
+description: Report a reproducible bug or unexpected behavior in OptHarness
 title: "[Bug]: "
 labels: ["bug", "triage"]
 body:
@@ -22,15 +22,17 @@ body:
     attributes:
       label: Affected Area
       options:
-        - CLI (`optrsi`)
-        - Web UI / FastAPI Backend
-        - Internal Harness Engine (`harness/`)
+        - CLI (`optharness`)
+        - SDK / Composer / Builder / Exporter (`sdk.py`, `composer/`, `builder/`, `exporter/`)
+        - Harness Components & Registry (`components/`, `registry/`)
+        - Runtime (`runtime/`)
         - External Harness (`out_harness/` — Claude Code / Pi)
         - RSI Algorithms (`algorithms/`)
         - Benchmarks & Data Prep (`benchmarks/`, `scripts/`)
         - Model Client & Provider Config (`models/`)
         - Experiment Runner & Storage (`experiments/`, `storage/`)
-        - Documentation / Packaging
+        - Web UI / FastAPI Backend (`api/`, `web/`)
+        - Documentation / Examples / Packaging
         - Other
     validations:
       required: true
@@ -39,7 +41,7 @@ body:
     id: reproduction
     attributes:
       label: Steps to Reproduce
-      description: Minimal commands, config, or code to reproduce the issue (prefer `local-heuristic` + `fixture` when possible).
+      description: Minimal commands, YAML, or code to reproduce the issue (prefer `local-heuristic` + `fixture` or `tests/fixtures/harnesses/direct.yaml` when possible).
       placeholder: |
         1. Run `...`
         2. Observe `...`
@@ -61,7 +63,7 @@ body:
       value: |
         - OS: (e.g., Ubuntu 24.04 / macOS 15 / WSL2)
         - Python version: (e.g., 3.12.x)
-        - OPTRSI commit / version: (e.g., `git rev-parse --short HEAD`)
+        - OptHarness commit / version: (e.g., `git rev-parse --short HEAD`)
         - Installed extras: (e.g., `web`, `data`, `math`, `claude`)
         - Model provider / mode: (e.g., `local-heuristic`, OpenAI-compatible, Ollama)
     validations:

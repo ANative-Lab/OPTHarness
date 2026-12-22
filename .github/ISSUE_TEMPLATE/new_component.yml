@@ -1,21 +1,22 @@
-name: New Algorithm / Benchmark / Harness Proposal
-description: Propose integrating a new RSI algorithm, benchmark dataset, or external harness adapter
+name: New Component / Algorithm / Benchmark / Harness Proposal
+description: Propose integrating a new harness component, RSI algorithm, benchmark dataset, or external harness adapter
 title: "[Component]: "
 labels: ["component-proposal", "triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Use this template to propose a new `RSIAlgorithm`, `Benchmark`, or `ExternalHarnessAgent` for OPTRSI. All proposals must be written in **English**.
+        Use this template to propose a new Harness Component, `RSIAlgorithm`, `Benchmark`, or `ExternalHarnessAgent` for OptHarness. All proposals must be written in **English**.
 
   - type: dropdown
     id: component_type
     attributes:
       label: Component Type
       options:
-        - RSI Algorithm (`src/optrsi/algorithms/`)
-        - Benchmark (`src/optrsi/benchmarks/`)
-        - External Harness Adapter (`src/optrsi/out_harness/`)
+        - Harness Component (`src/optharness/components/` + `registry.json`)
+        - RSI Algorithm (`src/optharness/algorithms/`)
+        - Benchmark (`src/optharness/benchmarks/`)
+        - External Harness Adapter (`src/optharness/out_harness/`)
     validations:
       required: true
 
@@ -23,7 +24,7 @@ body:
     id: component_name
     attributes:
       label: Proposed Name / Identifier
-      placeholder: e.g., `mipro`, `humaneval`, `codex-cli`
+      placeholder: e.g., `tree-search-planner`, `mipro`, `humaneval`, `codex-cli`
     validations:
       required: true
 
@@ -40,6 +41,7 @@ body:
     attributes:
       label: Integration & Reproducibility Plan
       description: |
+        - For **Harness Components**: Target dimension (`execution`, `planning`, `memory`, `context`, `tools`, `skills`, `verification`, `stopping`, `multi_agent`), registry metadata, and compatibility with Builder/Exporter.
         - For **Algorithms**: How it fits `RSIAlgorithm.optimize(...)`, required budgets/worker calls, and any differences from the paper.
         - For **Benchmarks**: Public data source, split protocol, scoring metric, and how a clean clone downloads/verifies data.
         - For **External Harnesses**: SDK/runtime prerequisites, trust boundaries, and how it implements `ExternalHarnessAgent`.
