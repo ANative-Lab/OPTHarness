@@ -1,10 +1,10 @@
 """Regressions for search coverage, saturation and validation overfitting."""
 import json
 import pytest
-from optrsi.algorithms import get_algorithm
-from optrsi.algorithms.catalog import evidence
-from optrsi.core import AgentSnapshot, Sample, clone_snapshot
-from optrsi.models import Usage
+from optharness.algorithms import get_algorithm
+from optharness.algorithms.catalog import evidence
+from optharness.core import AgentSnapshot, Sample, clone_snapshot
+from optharness.models import Usage
 
 class Agent:
     def __init__(self, score):
@@ -47,7 +47,7 @@ def test_feedback_rotates_failures_and_retains_successes():
 
 
 def test_worker_proposal_is_not_silently_truncated_and_knows_metric():
-    from optrsi.benchmarks import get_benchmark
+    from optharness.benchmarks import get_benchmark
     class Worker:
         def complete(self,messages):
             assert 'numeric_exact' in json.dumps(messages)

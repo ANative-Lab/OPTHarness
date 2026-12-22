@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "optrsi"
-version = "0.1.0"
-description = "Independent RSI algorithm evaluation and visualization platform"
+name = "optharness"
+version = "0.3.0"
+description = "A modular framework for building, running, and improving task-specific LLM harnesses."
 requires-python = ">=3.10"
 dependencies = ["PyYAML>=6.0", "jsonschema>=4.18"]
 
@@ -18,10 +18,25 @@ browser = ["playwright>=1.48"]
 claude = ["claude-agent-sdk==0.2.189"]
 
 [project.scripts]
-optrsi = "optrsi.cli.main:main"
+optharness = "optharness.cli.main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-optrsi = ["py.typed", "skills/**/*", "out_harness/pi_sdk/*.mjs", "out_harness/pi_sdk/package.json"]
+optharness = ["py.typed", "skills/**/*", "out_harness/pi_sdk/*.mjs", "out_harness/pi_sdk/package.json"]
+"optharness.registry" = ["registry.json"]
+"optharness.runtime.node" = ["*.mjs"]
+"optharness.builder" = ["*.mjs"]
+"optharness.composer" = ["*.mjs", "discussion.json"]
+"optharness.components.execution" = ["*.mjs"]
+"optharness.components.planning" = ["*.mjs"]
+"optharness.components.memory" = ["*.mjs"]
+"optharness.components.context" = ["*.mjs"]
+"optharness.components.tools" = ["*.mjs", "*.py"]
+"optharness.components.skills" = ["*.mjs", "*.md"]
+"optharness.components.verification" = ["*.mjs"]
+"optharness.components.stopping" = ["*.mjs"]
+
+[tool.setuptools.exclude-package-data]
+"optharness.runtime.node" = ["*.test.mjs"]

@@ -1,13 +1,13 @@
-"""Run a fixed Harness with an OPTRSI experiment configuration."""
+"""Run a fixed Harness with an OPTHarness experiment configuration."""
 
 import argparse
 import json
 from dataclasses import asdict
 
-from optrsi.algorithms import ALGORITHMS
-from optrsi.benchmarks import BENCHMARKS
-from optrsi.experiments.runner import load_config, run_experiment
-from optrsi.harness.harness_config import HarnessConfig
+from optharness.algorithms import ALGORITHMS
+from optharness.benchmarks import BENCHMARKS
+from optharness.experiments.runner import load_config, run_experiment
+from optharness.harness.harness_config import HarnessConfig
 
 
 FIXED_HARNESS = HarnessConfig(mechanisms={
@@ -24,7 +24,7 @@ def run_fixed_harness(settings):
 
 
 def test_fixed_harness_across_phases(tmp_path, monkeypatch):
-    from optrsi.agents import AgentRuntime
+    from optharness.agents import AgentRuntime
 
     seen = set()
     original_answer = AgentRuntime.answer
@@ -52,7 +52,7 @@ def test_fixed_harness_across_phases(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True, help="Existing OPTRSI experiment YAML or JSON")
+    parser.add_argument("--config", required=True, help="Existing OPTHarness experiment YAML or JSON")
     parser.add_argument("--algorithm", choices=sorted(ALGORITHMS))
     parser.add_argument("--benchmark", choices=sorted(BENCHMARKS))
     args = parser.parse_args()

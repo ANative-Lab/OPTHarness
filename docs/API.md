@@ -1,6 +1,6 @@
 # API 与接入协议
 
-启动 `.venv/bin/optrsi web --host 127.0.0.1 --port 8773`，OpenAPI 见 `/docs`。
+启动 `.venv/bin/optharness web --host 127.0.0.1 --port 8773`，OpenAPI 见 `/docs`。
 
 ## 提交比较
 
@@ -88,7 +88,7 @@ Full 请求设 `mode:full`，省略 Train/Dev/Test：comparison-v3 平台固定�
 
 `/api/pilot-matrix`、`/api/full-matrix` 默认使用 comparison-v3，与网页创建一致；`/api/profiles` 返回各Benchmark两种模式的默认值。显式指定旧 optimization_profile 才提交历史配置。`/api/experiments` 的公开数据单算法创建委托新比较入口。旧 native/comparison-v1/v2 的记录单独展示，不修改、不混排。fixture与本地模型仅作工程验证。
 
-队列默认 Pilot / Full 各两个标准通道；历史 Custom 通道保持兼容。`OPTRSI_EXPERIMENT_WORKERS` 控制标准通道数，`OPTRSI_CUSTOM_WORKERS` 控制历史通道数。跨实验共享32个API请求并发槽（单Web进程），由 `OPTRSI_MAX_CONCURRENT_REQUESTS` 控制。真实请求失败会记录原因并按配置重试，绝不静默换成本地模型。成功调用通过检查点复用。
+队列默认 Pilot / Full 各两个标准通道；历史 Custom 通道保持兼容。`OPTHARNESS_EXPERIMENT_WORKERS` 控制标准通道数，`OPTHARNESS_CUSTOM_WORKERS` 控制历史通道数。跨实验共享32个API请求并发槽（单Web进程），由 `OPTHARNESS_MAX_CONCURRENT_REQUESTS` 控制。真实请求失败会记录原因并按配置重试，绝不静默换成本地模型。成功调用通过检查点复用。
 
 新增算法实现 `RSIAlgorithm.optimize(...)` 并注册；新增 Benchmark 实现加载、评分和指标 schema，同时注册留出完整规模与数据准备清单。模型接口 `complete(messages, **kwargs) -> (text, Usage)`。协议冻结模型、数据哈希、实际样本 ID、种子、预算、适配器与评分版本，恢复不得修改这些条件。
 

@@ -1,6 +1,6 @@
 # 外部 Harness 对比实验
 
-外部执行入口为 `tests/run_external_harness.py`，实现放在 `src/optrsi/out_harness/`，默认使用 Claude Code。它使用官方 Python Claude Agent SDK，由 Claude Code 管理执行循环、工具调用和结束条件，不经过项目内部的 HarnessEngine 或 Composer。
+外部执行入口为 `scripts/run_external_harness.py`，实现放在 `src/optharness/out_harness/`，默认使用 Claude Code。它使用官方 Python Claude Agent SDK，由 Claude Code 管理执行循环、工具调用和结束条件，不经过项目内部的 HarnessEngine 或 Composer。
 
 Benchmark 加载与评分、算法优化、Worker 调用、模型客户端、预算统计和实验恢复继续使用项目现有实现。目标模型、服务地址、密钥、temperature、max_tokens 和 thinking 沿用现有实验配置及项目 `.env` 的解析规则；配置中明确指定的值仍按原有优先级生效。无需 Claude 订阅或额外 Anthropic 模型密钥。
 
@@ -10,14 +10,14 @@ Benchmark 加载与评分、算法优化、Worker 调用、模型客户端、预
 
 ```bash
 python -m pip install -e '.[claude]'
-python tests/run_external_harness.py --config configs/pilot_reference_searchqa.json
+python scripts/run_external_harness.py --config configs/experiments/pilot_reference_searchqa.json
 ```
 
-直接复用现有实验配置，不创建 `configs/claude_code.yaml`。也可以覆盖算法、Benchmark，并指定实验 ID：
+直接复用现有实验配置，不创建额外实验配置文件。也可以覆盖算法、Benchmark，并指定实验 ID：
 
 ```bash
-python tests/run_external_harness.py \
-  --config configs/pilot_reference_searchqa.json \
+python scripts/run_external_harness.py \
+  --config configs/experiments/pilot_reference_searchqa.json \
   --harness claude_code --algorithm gepa --benchmark searchqa \
   --run-id claude-code-searchqa-gepa
 ```
@@ -37,18 +37,18 @@ out_harness_options:
 
 这些也是默认值。`max_runtime` 与内置 Harness 共用 `harness_config.py` 中的 `DEFAULT_MAX_RUNTIME`，当前为 1200 秒，实验显式配置的值优先，检查点按保存值恢复。`max_turns` 限制 SDK 轮次及单次任务的桥接模型请求数，`max_runtime` 是 SDK 执行超时秒数。项目原有请求、Token、费用和重试预算仍然生效；结束时会等待已发出的模型请求按项目超时规则退出，确保统计完整。
 
-Claude Code 主会话默认可以使用两个 OPTRSI Skill 读取工具，也可以通过 `Agent` 将独立推理或核验委派给 `benchmark-helper`。主会话在收到子 Agent 的结果后继续执行。子 Agent 继承当前模型，使用同样的 Skill 读取工具，模型请求计入同一任务的预算。每个任务通过进程内 MCP 服务读取独立临时目录中的项目 Skill。
+Claude Code 主会话默认可以使用两个 OPTHarness Skill 读取工具，也可以通过 `Agent` 将独立推理或核验委派给 `benchmark-helper`。主会话在收到子 Agent 的结果后继续执行。子 Agent 继承当前模型，使用同样的 Skill 读取工具，模型请求计入同一任务的预算。每个任务通过进程内 MCP 服务读取独立临时目录中的项目 Skill。
 
 已有配置可保留空的 `allowed_tools` 列表，也可填写这两个 Skill 工具的完整名称。配置其他工具名称时，适配器会在启动前报错。原生自动记忆关闭。
 
 ## 项目 Skill 与工具
 
-`out_harness/resources.py` 通过现有 `SkillStore` 发现 `src/optrsi/skills/` 中的 Skill，将各 Skill 目录（含附属资源）复制到任务临时目录的 `.claude/skills/`。首轮系统提示词列出可用 Skill 的 ID、名称和描述，正文可通过项目工具按需读取。当前包含 `evidence-qa` 和 `math-verification`。算法更新的 `snapshot.skill` 仍按原有方式作为任务指令传入。
+`out_harness/resources.py` 通过现有 `SkillStore` 发现 `src/optharness/skills/` 中的 Skill，将各 Skill 目录（含附属资源）复制到任务临时目录的 `.claude/skills/`。首轮系统提示词列出可用 Skill 的 ID、名称和描述，正文可通过项目工具按需读取。当前包含 `evidence-qa` 和 `math-verification`。算法更新的 `snapshot.skill` 仍按原有方式作为任务指令传入。
 
-同一适配文件通过官方 SDK 的进程内 MCP 服务暴露两个项目工具，并调用 `src/optrsi/tools/skill.py` 的原有函数：
+同一适配文件通过官方 SDK 的进程内 MCP 服务暴露两个项目工具，并调用 `src/optharness/tools/skill.py` 的原有函数：
 
-- `mcp__optrsi_skills__get_skill_info`：输入 `skill_id`，读取名称、描述等元数据。
-- `mcp__optrsi_skills__get_skill`：输入 `skill_id`，读取完整 Skill 指令。
+- `mcp__optharness_skills__get_skill_info`：输入 `skill_id`，读取名称、描述等元数据。
+- `mcp__optharness_skills__get_skill`：输入 `skill_id`，读取完整 Skill 指令。
 
 两个工具从任务临时目录读取项目 Skill。Claude Code 负责执行循环和工具选择。工具范围随资源适配版本写入实验身份，旧工具范围下的基线和检查点需要使用新的实验 ID 重新生成。
 
@@ -72,8 +72,8 @@ Claude Code 主会话默认可以使用两个 OPTRSI Skill 读取工具，也可
 Pi 使用官方 TypeScript SDK 及 Node.js 进程。安装 Node.js 22.19.0 或更高版本后，在项目根目录安装 SDK：
 
 ```bash
-npm install --prefix src/optrsi/out_harness/pi_sdk
-python tests/run_external_harness.py --config configs/pilot_reference_searchqa.json --harness pi
+npm install --prefix src/optharness/out_harness/pi_sdk
+python scripts/run_external_harness.py --config configs/experiments/pilot_reference_searchqa.json --harness pi
 ```
 
 Pi 负责自己的会话、执行循环和内置工具。项目 Skill 会复制到每个任务的临时 `.pi/skills/` 目录供 Pi 发现，`get_skill_info` 与 `get_skill` 通过项目原有 Python 实现执行。`delegate_subagent` 不在本次接入范围。模型请求通过本地 Bridge 交给项目现有模型客户端，Worker、数据、算法及检查点复用实验入口。
@@ -88,4 +88,4 @@ Pi 适配目前支持文本及工具调用。模型输出先由项目客户端�
 python -m pytest -q tests/test_external_harnesses.py
 ```
 
-安装可选 SDK 后，真实 SDK 测试验证模型收到的工具目录仅包含两个 OPTRSI Skill 读取工具，并确认工具结果进入下一轮模型请求。模型服务为本地模拟 HTTP 服务，不调用付费模型；未安装 SDK 时跳过这些测试。其余测试覆盖现有五种算法、Worker、预算统计、协议转换、缓存身份、中断恢复及 Skill 附属资源复制。
+安装可选 SDK 后，真实 SDK 测试验证模型收到的工具目录仅包含两个 OPTHarness Skill 读取工具，并确认工具结果进入下一轮模型请求。模型服务为本地模拟 HTTP 服务，不调用付费模型；未安装 SDK 时跳过这些测试。其余测试覆盖现有五种算法、Worker、预算统计、协议转换、缓存身份、中断恢复及 Skill 附属资源复制。

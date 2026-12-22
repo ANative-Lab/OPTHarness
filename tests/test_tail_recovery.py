@@ -4,15 +4,49 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from optrsi.experiments.runner import BudgetGuard, load_config
-from optrsi.models import ModelError, OpenAICompatibleClient
-from optrsi.storage import Storage
+from optharness.experiments.runner import BudgetGuard, load_config
+from optharness.models import ModelError, OpenAICompatibleClient
+from optharness.storage import Storage
 
 
 def guard(db, client, cfg, role='worker'):
     state=dict(lock=threading.RLock(), requests=0, tokens=0, reserved_tokens=0,
                reserved_cost=0., cost_usd=0.)
     return BudgetGuard(client, state, cfg, db, 'run', role)
+
+
+@pytest.mark.parametrize("cap, expected", [(None, 7), (5, 5)])
+def test_discussion_counts_every_call_against_global_budget(tmp_path, cap, expected):
+    from optharness.composer import ComposerFailure, compose
+    from optharness.core import Sample
+    from optharness.models import Usage
+    from optharness.registry.mechanism_registry import MechanismRegistry
+
+    class Panel:
+        local, model, provider = False, "panel", "test"
+
+        def complete(self, messages, _before_attempt, _after_attempt):
+            _before_attempt(dict(messages=messages, max_tokens=128))
+            usage = Usage(requests=1, input_tokens=5, output_tokens=5)
+            _after_attempt(usage, self.model)
+            if json.loads(messages[1]["content"])["role"] == "main":
+                return '{"preset":"light","signals":["sum"],"preset_signal":1}', usage
+            return "No tools needed", usage
+
+    cfg = load_config(overrides=dict(composer_strategy="discussion-v1", max_api_requests=cap,
+                                     retries=0, recovery_passes=0, max_output_tokens=8192))
+    with Storage(tmp_path / "panel.db") as db:
+        db.create("run", cfg)
+        model = guard(db, Panel(), cfg, "composer")
+        with model.task_context("composer-v1", "sum"):
+            args = (Sample("sum", "Compute the sum of 1 and 2", "3"), MechanismRegistry.with_builtins())
+            if cap:
+                with pytest.raises(ComposerFailure) as error:
+                    compose(*args, model=model)
+                assert error.value.__cause__.category == "budget"
+            else:
+                assert compose(*args, model=model).mechanisms["loop"] == "direct"
+        assert model.shared["requests"] == expected
 
 
 def test_worker_http_limit_survives_restart_and_keeps_sample_phase_identity(tmp_path, monkeypatch):
@@ -25,7 +59,7 @@ def test_worker_http_limit_survives_restart_and_keeps_sample_phase_identity(tmp_
         def log_message(self,*args): pass
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
-    monkeypatch.setattr('optrsi.models.client.time.sleep',lambda _:None)
+    monkeypatch.setattr('optharness.models.client.time.sleep',lambda _:None)
     path=tmp_path/'tail.db'
     cfg=load_config(overrides=dict(retries=1,recovery_passes=1))
     def client():
@@ -86,9 +120,9 @@ def test_feedback_reports_tail_error_without_treating_it_as_success(tmp_path):
 
 
 def test_exhausted_task_is_not_automatically_requeued(tmp_path, monkeypatch):
-    import optrsi.api.app as api
-    monkeypatch.setenv('OPTRSI_EXPERIMENT_WORKERS','1')
-    monkeypatch.setenv('OPTRSI_CUSTOM_WORKERS','0')
+    import optharness.api.app as api
+    monkeypatch.setenv('OPTHARNESS_EXPERIMENT_WORKERS','1')
+    monkeypatch.setenv('OPTHARNESS_CUSTOM_WORKERS','0')
     path=tmp_path/'queue.db'
     with Storage(path) as db:
         db.create('run',dict(automatic_resume=True,experiment_class='pilot'))

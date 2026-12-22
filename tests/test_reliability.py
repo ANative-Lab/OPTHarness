@@ -4,10 +4,10 @@ import time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import pytest
 from fastapi.testclient import TestClient
-from optrsi.storage import Storage
-from optrsi.experiments.runner import run_experiment, load_config, BudgetGuard, run_lock
-from optrsi.models import OpenAICompatibleClient, ModelError
-from optrsi.benchmarks import get_benchmark
+from optharness.storage import Storage
+from optharness.experiments.runner import run_experiment, load_config, BudgetGuard, run_lock
+from optharness.models import OpenAICompatibleClient, ModelError
+from optharness.benchmarks import get_benchmark
 
 @pytest.mark.parametrize('answer,expected',[('$70,000','70000'),('3.0','3'),('-1,234.50','-1234.5'),('1,200 dollars','1200'),('','0')])
 def test_numeric_scoring(answer,expected):
@@ -17,7 +17,7 @@ def local_config(tmp_path):
     return {'model':'local-heuristic','worker_model':'local-heuristic','algorithm':'skillopt','benchmark':'searchqa','data_source':'fixture','train_samples':2,'dev_samples':1,'test_samples':2,'parallel_workers':1,'db_path':str(tmp_path/'test.db'),'result_dir':str(tmp_path)}
 
 def test_optimizer_checkpoint_resume_only_failed_predictions(tmp_path,monkeypatch):
-    from optrsi.algorithms.catalog import SkillOpt
+    from optharness.algorithms.catalog import SkillOpt
     cfg=dict(local_config(tmp_path),unchanged_snapshot_policy='repeat-test'); db=Storage(cfg['db_path']); original=Storage.save_prediction
     def interrupt(self,run_id,phase,row):
         result=original(self,run_id,phase,row)
@@ -64,9 +64,9 @@ def test_retry_budget_and_failed_usage_are_persisted(tmp_path):
     finally: server.shutdown();server.server_close()
 
 def test_exhausted_request_usage_reaches_predictions(tmp_path):
-    from optrsi.agents import AgentRuntime
-    from optrsi.models import Usage
-    from optrsi.core import Sample
+    from optharness.agents import AgentRuntime
+    from optharness.models import Usage
+    from optharness.core import Sample
     class Failed:
         def complete(self,*args): raise ModelError('timeout','timeout',usage=Usage(requests=3,retries=2))
     agent=AgentRuntime(Failed());_,row=agent.answer(Sample('1','question','answer'))
@@ -82,7 +82,7 @@ def test_duplicate_worker_lock(tmp_path):
             with run_lock(db,'locked'): pass
 
 def test_queue_api_runs_custom_and_handles_missing(tmp_path,monkeypatch):
-    import optrsi.api.app as api
+    import optharness.api.app as api
     path=str(tmp_path/'api.db');monkeypatch.setattr(api,'DB_PATH',path);monkeypatch.setattr(api,'queue',api.JobQueue(path))
     with TestClient(api.app) as client:
         config=local_config(tmp_path);[config.pop(k,None) for k in ('db_path','result_dir')]
@@ -107,7 +107,7 @@ def test_queue_api_runs_custom_and_handles_missing(tmp_path,monkeypatch):
         assert 'protocol_key' in export and 'skillopt' in export
 
 def test_pending_queue_survives_worker_restart(tmp_path):
-    from optrsi.api.app import JobQueue
+    from optharness.api.app import JobQueue
     cfg=local_config(tmp_path);db=Storage(cfg['db_path']);db.create('queued-before-start',cfg)
     worker=JobQueue(cfg['db_path']);worker.start()
     try:
@@ -117,7 +117,7 @@ def test_pending_queue_survives_worker_restart(tmp_path):
     finally:worker.stop();db.close()
 
 def test_protocol_separates_budget_and_version(tmp_path):
-    from optrsi.protocol import comparison_protocol,fingerprint
+    from optharness.protocol import comparison_protocol,fingerprint
     cfg=load_config(overrides={'model':'local-heuristic'});protocol=comparison_protocol(cfg,{'version':'data-v1'}, {'test':['a']})
     for changes in ({'worker_max_tokens':7},{'max_total_tokens':22},{'evaluation_version':'v3'},{'worker_temperature':.7}):
         assert fingerprint(protocol)!=fingerprint(comparison_protocol({**cfg,**changes},{'version':'data-v1'},{'test':['a']}))
@@ -131,7 +131,7 @@ def test_full_partial_or_budget_invalid_not_ranked(tmp_path):
 
 
 def test_qa_scoring_is_strict_and_versioned():
-    from optrsi.core import Sample
+    from optharness.core import Sample
     search=get_benchmark('searchqa')
     assert search.score('The International Space Station','International Space Station')==1
     assert search.score('Paris is wrong; London','Paris')==0
@@ -185,7 +185,7 @@ def test_leaderboard_rejects_empty_or_inconsistent_outputs(tmp_path):
 
 
 def test_cancelled_pending_job_never_calls_model(tmp_path):
-    from optrsi.api.app import JobQueue
+    from optharness.api.app import JobQueue
     cfg=local_config(tmp_path);db=Storage(cfg['db_path']);db.create('cancelled-before-start',cfg)
     db.request_cancel('cancelled-before-start');row=db.get('cancelled-before-start')
     assert row['stage']==row['status']=='cancelled' and row['finished_at']

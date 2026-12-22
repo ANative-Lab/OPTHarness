@@ -1,6 +1,6 @@
 # Benchmark
 
-项目保留四组独立 fixture 用于工程 smoke，同时支持通过 `optrsi benchmarks fetch <name>` 从 Hugging Face datasets-server 缓存公开有标签数据到 `data/*.jsonl`。SearchQA/TriviaQA 使用 EM，HotpotQA 使用 answer token F1，GSM8K 使用最终数值准确率。公开数据的来源、版本、split、样本总量和实际运行数量写入每次实验 manifest；fixture 结果不会被标记为 Full Benchmark。
+项目保留四组独立 fixture 用于工程 smoke，同时支持通过 `optharness benchmarks fetch <name>` 从 Hugging Face datasets-server 缓存公开有标签数据到 `data/*.jsonl`。SearchQA/TriviaQA 使用 EM，HotpotQA 使用 answer token F1，GSM8K 使用最终数值准确率。公开数据的来源、版本、split、样本总量和实际运行数量写入每次实验 manifest；fixture 结果不会被标记为 Full Benchmark。
 
 当前新实验中 SearchQA、HotpotQA 提供数据源上下文，TriviaQA 使用 question-only；QA 同时保存 EM 和 F1，按各自主指标选优。平台 Full 是 comparison-v3 固定规模参考子集，不表示上游全量。历史输入和评分版本保留原协议。
 

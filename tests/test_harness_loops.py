@@ -2,18 +2,18 @@ import json
 
 import pytest
 
-from optrsi.agents import AgentRuntime
-from optrsi.benchmarks import get_benchmark
-from optrsi.core import AgentSnapshot, Sample
-from optrsi.harness.harness_config import HarnessConfig, REQUIRED_DIMENSIONS
-from optrsi.harness.engine import HarnessEngine
-from optrsi.harness.loops.react import parse_action, REACT_INSTRUCTIONS, LEGACY_REACT_INSTRUCTIONS
-from optrsi.harness.mechanism_registry import MechanismRegistry
-from optrsi.harness.agentstate import AgentState
-from optrsi.harness.context import ExecutionContext, ExecutionLimitReached
-from optrsi.models import ModelError, Usage
-from optrsi.storage import Store
-from optrsi.storage.tool import Tool
+from optharness.agents import AgentRuntime
+from optharness.benchmarks import get_benchmark
+from optharness.core import AgentSnapshot, Sample
+from optharness.harness.harness_config import HarnessConfig, REQUIRED_DIMENSIONS
+from optharness.harness.engine import HarnessEngine
+from optharness.harness.loops.react import parse_action, REACT_INSTRUCTIONS, LEGACY_REACT_INSTRUCTIONS
+from optharness.harness.mechanism_registry import MechanismRegistry
+from optharness.harness.agentstate import AgentState
+from optharness.harness.context import ExecutionContext, ExecutionLimitReached
+from optharness.models import ModelError, Usage
+from optharness.storage import Store
+from optharness.storage.tool import Tool
 
 
 def config(**limits):
@@ -358,9 +358,9 @@ def test_engine_runs_create_independent_state_and_usage(store):
 
 
 def test_plan_hook_generates_plan_without_counting_execution_step(store, monkeypatch):
-    import optrsi.harness.planning as planning
+    import optharness.harness.planning as planning
 
-    monkeypatch.setenv("OPTRSI_PLAN_MODEL", "planner-test")
+    monkeypatch.setenv("OPTHARNESS_PLAN_MODEL", "planner-test")
     planning_calls = []
 
     class Planner:
@@ -394,9 +394,9 @@ def test_plan_hook_generates_plan_without_counting_execution_step(store, monkeyp
 
 
 def test_plan_hook_writes_once_for_react_turns(store, monkeypatch):
-    import optrsi.harness.planning as planning
+    import optharness.harness.planning as planning
 
-    monkeypatch.setenv("OPTRSI_PLAN_MODEL", "planner-test")
+    monkeypatch.setenv("OPTHARNESS_PLAN_MODEL", "planner-test")
 
     class Planner:
         def __init__(self, model):
@@ -420,9 +420,9 @@ def test_plan_hook_writes_once_for_react_turns(store, monkeypatch):
 
 
 def test_plan_failure_returns_failed_result_and_counts_known_usage(store, monkeypatch):
-    import optrsi.harness.planning as planning
+    import optharness.harness.planning as planning
 
-    monkeypatch.setenv("OPTRSI_PLAN_MODEL", "planner-test")
+    monkeypatch.setenv("OPTHARNESS_PLAN_MODEL", "planner-test")
 
     class Planner:
         def __init__(self, model):
@@ -612,14 +612,15 @@ def test_rolling_tasks_read_committed_memory_and_resume_phase(tmp_path):
 @pytest.mark.parametrize("memory, reused", [("memory", False), ("none", True)])
 def test_memory_controls_cross_run_and_unchanged_snapshot_reuse(tmp_path, memory, reused):
     from dataclasses import asdict
-    from optrsi.experiments.runner import run_experiment
+    from optharness.experiments.runner import run_experiment
 
     harness = config()
     harness.mechanisms.update(loop="direct", memory=memory)
     settings = {
         "harness_config": asdict(harness), "model": "local-heuristic",
-        "db_path": str(tmp_path / "experiment.db"), "algorithm": "skillopt", "benchmark": "gsm8k",
-        "train_samples": 1, "dev_samples": 1, "test_samples": 2, "optimization_rounds": 0,
+        # Run both evaluation phases with an unchanged snapshot. Zero rounds only runs rollout.
+        "db_path": str(tmp_path / "experiment.db"), "algorithm": None, "benchmark": "gsm8k",
+        "train_samples": 1, "dev_samples": 1, "test_samples": 2, "optimization_rounds": 1,
         "reuse_baseline": True, "unchanged_snapshot_policy": "reuse-baseline",
     }
     run_experiment(settings, run_id="first")
@@ -669,7 +670,7 @@ def test_runtime_limit_handles_model_response_before_next_action(store, monkeypa
 
     elapsed = 0.0
     clock = SimpleNamespace(perf_counter=lambda: perf_counter() + elapsed)
-    monkeypatch.setattr("optrsi.harness.context.time", clock)
+    monkeypatch.setattr("optharness.harness.context.time", clock)
 
     class SlowModel(ScriptedModel):
         def complete(self, messages):
@@ -688,9 +689,9 @@ def test_runtime_limit_handles_model_response_before_next_action(store, monkeypa
 
 @pytest.mark.parametrize("mechanism", ["threshold_summary", "summarize_middle"])
 def test_compaction_updates_only_model_view_and_counts_auxiliary_usage(store, monkeypatch, mechanism):
-    import optrsi.harness.compaction as compaction
+    import optharness.harness.compaction as compaction
 
-    monkeypatch.setenv("OPTRSI_COMPACT_MODEL", "compact-test")
+    monkeypatch.setenv("OPTHARNESS_COMPACT_MODEL", "compact-test")
 
     class CompactModel:
         def __init__(self, model):
@@ -726,9 +727,9 @@ def test_compaction_updates_only_model_view_and_counts_auxiliary_usage(store, mo
 
 
 def test_compaction_runs_on_before_model_after_threshold(store, monkeypatch):
-    import optrsi.harness.compaction as compaction
+    import optharness.harness.compaction as compaction
 
-    monkeypatch.setenv("OPTRSI_COMPACT_MODEL", "compact-test")
+    monkeypatch.setenv("OPTHARNESS_COMPACT_MODEL", "compact-test")
 
     class CompactModel:
         def __init__(self, model):
@@ -751,9 +752,9 @@ def test_compaction_runs_on_before_model_after_threshold(store, monkeypatch):
 
 
 def test_compaction_failure_returns_failed_result_and_calls_on_end(store, monkeypatch):
-    import optrsi.harness.compaction as compaction
+    import optharness.harness.compaction as compaction
 
-    monkeypatch.setenv("OPTRSI_COMPACT_MODEL", "compact-test")
+    monkeypatch.setenv("OPTHARNESS_COMPACT_MODEL", "compact-test")
 
     class CompactModel:
         def __init__(self, model):
@@ -965,8 +966,8 @@ def test_leader_correction_obeys_step_limit(store):
 
 
 def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
-    from optrsi.experiments import runner
-    from optrsi.storage import Storage
+    from optharness.experiments import runner
+    from optharness.storage import Storage
 
     selections = []
 
@@ -980,10 +981,14 @@ def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
 
         def complete(self, messages, **kwargs):
             payload = json.loads(messages[1]["content"])
+            if payload.get("phase"):
+                return payload["role"] + " advice", Usage(requests=1)
+            assert len(payload["discussion"]["reviews"]) == 3
             selections.append(payload["task"])
             if len(selections) == 2:
                 raise ModelError("sample cannot be composed", "response")
-            return json.dumps({"mechanisms": config().mechanisms}), Usage(requests=1)
+            return json.dumps({"preset": "interactive", "signals": ["use tools"],
+                               "preset_signal": 1}), Usage(requests=1)
 
     class TargetModel:
         model = "target-test"
@@ -995,11 +1000,12 @@ def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
 
         def complete(self, messages, **kwargs):
             self.calls.append(messages)
-            assert "finish" in messages[0]["content"]
+            if "finish" not in messages[0]["content"]:
+                return "3", Usage(requests=1)
             return response('finish("3")'), Usage(requests=1)
 
     target = TargetModel()
-    monkeypatch.setenv("OPTRSI_COMPOSER_MODEL", "composer-test")
+    monkeypatch.setenv("OPTHARNESS_COMPOSER_MODEL", "composer-test")
     monkeypatch.setattr(runner, "OpenAICompatibleClient", ComposerModel)
     monkeypatch.setattr(runner, "make_client", lambda cfg: target)
     monkeypatch.setattr(runner, "make_worker", lambda cfg: target)
@@ -1013,26 +1019,27 @@ def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
         save = storage.save_prediction
 
         def interrupt(run_id, phase, row):
-            if phase.startswith("optimized-"):
-                raise RuntimeError("interrupted before saving optimized prediction")
+            if phase == "rollout" and len(selections) == 2:
+                raise RuntimeError("interrupted after composing the second sample")
             return save(run_id, phase, row)
 
         monkeypatch.setattr(storage, "save_prediction", interrupt)
         with pytest.raises(RuntimeError, match="interrupted"):
             runner.run_experiment(settings, storage, "adaptive")
-        baseline = storage.predictions_for("adaptive", "baseline")
-        successful, failed = baseline
+        successful, = storage.predictions_for("adaptive", "rollout")
         saved_name = storage.conn.execute(
             "SELECT name FROM checkpoints WHERE run_id=? AND name LIKE ?",
             ("adaptive", f"harness-config-%-{successful['sample_id']}"),
         ).fetchone()[0]
         saved = storage.read_checkpoint("adaptive", saved_name)
         assert saved["config"]["mechanisms"]["loop"] == "react"
-        assert failed["error"] == "Composer model call failed: sample cannot be composed"
+        assert saved["decision"]["preset"] == "interactive"
+        assert saved["harness_yaml"] == successful["harness_yaml"]
+        assert (tmp_path / saved["harness_yaml"]).is_file()
         assert len(selections) == len(target.calls) == 2
 
         monkeypatch.setattr(storage, "save_prediction", save)
-        monkeypatch.delenv("OPTRSI_COMPOSER_MODEL")
+        monkeypatch.delenv("OPTHARNESS_COMPOSER_MODEL")
         checkpoint_name = saved_name
         legacy_config = dict(saved["config"], mechanisms=dict(saved["config"]["mechanisms"], compaction="none"))
         storage.checkpoint("adaptive", checkpoint_name, {"config": legacy_config})
@@ -1045,12 +1052,13 @@ def test_experiment_reuses_composed_harness_after_resume(tmp_path, monkeypatch):
         result = runner.run_experiment(settings, storage, "adaptive")
 
     assert result["evaluation_protocol"]["settings"]["composer_model"] == "composer-test"
-    assert len(selections) == 2 and len(target.calls) == 3
-    original, optimized_failure = result["optimized"]["rows"]
+    assert result["evaluation_protocol"]["settings"]["composer_strategy"] == "discussion-v1"
+    rows = result["optimized"]["rows"]
+    assert len(selections) == len(set(selections)) == len(rows)
+    assert len(target.calls) == len(rows) + 1
+    original, fallback = rows[:2]
     assert original["harness_config"] == successful["harness_config"] == saved["config"]
-    assert optimized_failure["error"] == failed["error"]
-    assert optimized_failure["score"] == 0.0
-    assert result["composer_failed_tasks"] == 1 and result["completed_tasks"] == 1
+    assert fallback["harness_config"]["mechanisms"]["loop"] == "direct"
 
 
 @pytest.mark.parametrize("name, arguments", [

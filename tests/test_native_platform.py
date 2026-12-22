@@ -4,15 +4,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
-from optrsi.experiments.runner import load_config,run_experiment
-from optrsi.experiments.profiles import profile_settings,native_manifest
-from optrsi.protocol import standard_class
-from optrsi.storage import Storage
-from optrsi.query import answer_query
+from optharness.experiments.runner import load_config,run_experiment
+from optharness.experiments.profiles import profile_settings,native_manifest
+from optharness.protocol import standard_class
+from optharness.storage import Storage
+from optharness.query import answer_query
 
 
 def native_data(tmp_path,monkeypatch):
-    import optrsi.protocol as protocol
+    import optharness.protocol as protocol
     monkeypatch.setitem(protocol.FULL_COUNTS,'gsm8k',4)
     files={}
     for name,n in [('gsm8k_train.jsonl',20),('gsm8k.jsonl',4)]:
@@ -52,7 +52,7 @@ def test_concurrent_protocol_baseline_is_called_once(tmp_path,monkeypatch):
 
 
 def test_profile_frozen_and_matrix_idempotence(tmp_path,monkeypatch):
-    import optrsi.api.app as api
+    import optharness.api.app as api
     settings=profile_settings('pilot-native-v1','gsm8k')
     cfg=load_config(overrides=dict(settings,benchmark='gsm8k'))
     assert standard_class(cfg)=='pilot'
@@ -86,7 +86,7 @@ def test_query_keeps_different_conditions_separate():
 
 
 def test_native_matrix_resolves_each_benchmark_profile(monkeypatch):
-    import optrsi.experiments.runner as runner
+    import optharness.experiments.runner as runner
     observed=[]
     def execute(config,storage=None):
         observed.append(config);return {'benchmark':config['benchmark']}
@@ -121,7 +121,7 @@ def test_query_model_and_custom_override_current_protocol():
 
 
 def test_invalid_custom_pool_is_rejected_before_queue(tmp_path,monkeypatch):
-    import optrsi.api.app as api
+    import optharness.api.app as api
     monkeypatch.setattr(api,'DB_PATH',str(tmp_path/'api.db'))
     client=TestClient(api.app)
     assert client.post('/api/experiments',json=dict(train_samples=4,optimizer_train_samples=8)).status_code==422
@@ -132,9 +132,9 @@ def test_invalid_custom_pool_is_rejected_before_queue(tmp_path,monkeypatch):
 
 
 def test_reference_full_uses_only_fixed_holdout_and_all_train(tmp_path,monkeypatch):
-    import optrsi.protocol as protocol
-    import optrsi.experiments.runner as runner
-    from optrsi.models import Usage
+    import optharness.protocol as protocol
+    import optharness.experiments.runner as runner
+    from optharness.models import Usage
     cfg=native_data(tmp_path,monkeypatch)
     monkeypatch.setitem(protocol.REFERENCE_SPLITS,'gsm8k',{'full':(8,4,2),'pilot':(4,2,1)})
     class RemoteTestClient:

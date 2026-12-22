@@ -1,4 +1,4 @@
-"""Prepare pinned real MuSiQue-Ans/MATH pools entirely within OPTRSI.
+"""Prepare pinned real MuSiQue-Ans/MATH pools entirely within OPTHarness.
 
 Run: .venv/bin/python scripts/prepare_extended_data.py --benchmarks musique math
 Downloads source files once. Never imports or reads the reference project.
@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import time
 import urllib.request
-from optrsi.benchmarks.math_grade import final_box
+from optharness.benchmarks.math_grade import final_box
 
 ROOT=Path('data/native_extended_v1')
 MUSIQUE_REVISION='22873a405dd809893b22ada0b499299fb612d2df'
@@ -31,7 +31,7 @@ def download(url,root):
     if not path.exists():
         for attempt in range(3):
             try:
-                request=urllib.request.Request(url,headers={'User-Agent':'OPTRSI/extended-data'})
+                request=urllib.request.Request(url,headers={'User-Agent':'OPTHarness/extended-data'})
                 with urllib.request.urlopen(request,timeout=60) as response,path.with_suffix('.partial').open('wb') as out:
                     expected=int(response.headers.get('Content-Length','0'));size=0
                     while chunk:=response.read(1024*1024):out.write(chunk);size+=len(chunk)

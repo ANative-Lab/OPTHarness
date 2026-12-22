@@ -2,10 +2,10 @@ import json
 
 import pytest
 
-from optrsi.benchmarks.base import Benchmark
-from optrsi.core import Sample
-from optrsi.experiments import runner
-from optrsi.storage import Storage
+from optharness.benchmarks.base import Benchmark
+from optharness.core import Sample
+from optharness.experiments import runner
+from optharness.storage import Storage
 
 
 class SmallBenchmark(Benchmark):
@@ -66,8 +66,8 @@ def test_zero_rounds_runs_each_task_once_and_retains_errors(tmp_path, monkeypatc
 
     monkeypatch.setattr(runner, 'AgentRuntime', RolloutAgent)
     if external:
-        import optrsi.out_harness
-        monkeypatch.setattr(optrsi.out_harness, 'get_harness', lambda name: RolloutAgent)
+        import optharness.out_harness
+        monkeypatch.setattr(optharness.out_harness, 'get_harness', lambda name: RolloutAgent)
     cfg = settings(tmp_path, train_samples=2, dev_samples=2,
                    unchanged_snapshot_policy='repeat-test', recovery_passes=3,
                    optimizer_train_samples=3,
@@ -119,7 +119,7 @@ def test_existing_optimizer_pool_is_used(tmp_path):
 def test_optimization_uses_shared_splits_through_public_entrypoint(tmp_path, monkeypatch):
     benchmark = SmallBenchmark()
     monkeypatch.setattr(runner, 'get_benchmark', lambda *args: benchmark)
-    import optrsi.experiments.optimization_budget as optimization_budget
+    import optharness.experiments.optimization_budget as optimization_budget
     original = optimization_budget.optimize_with_allowance
     seen = []
 

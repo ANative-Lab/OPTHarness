@@ -3,9 +3,9 @@ import threading
 
 import pytest
 
-from optrsi.benchmarks import get_benchmark
-from optrsi.core import Sample
-from optrsi.experiments.mechanism_evolution import (
+from optharness.benchmarks import get_benchmark
+from optharness.core import Sample
+from optharness.experiments.mechanism_evolution import (
     TOKEN_GROWTH_LIMIT,
     accept_candidate,
     performance,
@@ -13,11 +13,11 @@ from optrsi.experiments.mechanism_evolution import (
     registry_data,
     registry_version,
 )
-from optrsi.experiments.runner import run_experiment
-from optrsi.harness.composer import COMPOSER_PROMPT
-from optrsi.harness.mechanism_registry import MechanismRegistry
-from optrsi.models import ModelError, Usage
-from optrsi.storage import Storage
+from optharness.experiments.runner import run_experiment
+from optharness.harness.composer import COMPOSER_PROMPT
+from optharness.harness.mechanism_registry import MechanismRegistry
+from optharness.models import ModelError, Usage
+from optharness.storage import Storage
 
 
 def test_registry_update_changes_only_suit_and_changes_version():
@@ -136,14 +136,10 @@ class EvolutionModel:
         elif messages[0]["content"] == COMPOSER_PROMPT:
             catalog = json.loads(messages[1]["content"])["registry"]
             react = next(item for item in catalog if item["dimension"] == "loop" and item["id"] == "react")
-            mechanisms = {
-                "loop": "react" if "test marker" in react["suit"] else "direct",
-                "planning": "none",
-                "compaction": "threshold_summary",
-                "multi_agent": "none",
-                "memory": "none",
-            }
-            response = json.dumps({"mechanisms": mechanisms})
+            response = json.dumps({
+                "preset": "interactive" if "test marker" in react["suit"] else "light",
+                "signals": ["compute the answer"], "preset_signal": 1,
+            })
         else:
             question = messages[-1]["content"]
             answer = next((answer for text, answer in self.answers.items() if text in question), "")
@@ -165,7 +161,7 @@ class EvolutionModel:
 def test_experiment_evolves_suits_in_four_task_batches(
     tmp_path, monkeypatch, rounds, reject_first_round,
 ):
-    from optrsi.experiments import runner
+    from optharness.experiments import runner
 
     benchmark = get_benchmark("gsm8k")
     samples = benchmark.load()
@@ -184,7 +180,7 @@ def test_experiment_evolves_suits_in_four_task_batches(
         "benchmark": "gsm8k",
         "model": "target-test",
         "worker_model": "target-test",
-        "composer_model": "composer-test",
+        "composer_model": "composer-test", "composer_strategy": "preset-v1",
         "mechanism_model": "evolution-test",
         "db_path": str(tmp_path / "evolution.db"),
         "train_samples": 8,
@@ -262,7 +258,7 @@ def test_experiment_evolves_suits_in_four_task_batches(
 
 @pytest.mark.parametrize("third_response_valid", [True, False])
 def test_mechanism_proposal_format_retries(tmp_path, monkeypatch, third_response_valid):
-    from optrsi.experiments import runner
+    from optharness.experiments import runner
 
     class FormatRetryModel(EvolutionModel):
         responses = iter([
@@ -289,7 +285,7 @@ def test_mechanism_proposal_format_retries(tmp_path, monkeypatch, third_response
         "benchmark": "gsm8k",
         "data_source": "fixture",
         "model": "target-test",
-        "composer_model": "composer-test",
+        "composer_model": "composer-test", "composer_strategy": "preset-v1",
         "mechanism_model": "evolution-test",
         "train_samples": 8,
         "dev_samples": 2,
@@ -326,9 +322,9 @@ def test_mechanism_proposal_format_retries(tmp_path, monkeypatch, third_response
 
 def test_pilot_configs_enable_two_mechanism_rounds():
     from pathlib import Path
-    from optrsi.experiments.runner import load_config
+    from optharness.experiments.runner import load_config
 
-    configs = Path(__file__).resolve().parents[1] / "configs"
+    configs = Path(__file__).resolve().parents[1] / "configs" / "experiments"
     reference = load_config(configs / "pilot_reference_searchqa.json")
     assert reference["algorithm"] == load_config()["algorithm"] == "skillopt"
     assert reference["optimization_rounds"] == 2
@@ -340,7 +336,7 @@ def test_pilot_configs_enable_two_mechanism_rounds():
 
 @pytest.mark.parametrize("adapter", ["independent-v0.3", "independent-v0.4", "independent-v0.5"])
 def test_skill_and_mechanisms_evolve_as_one_candidate(tmp_path, monkeypatch, adapter):
-    from optrsi.experiments import runner
+    from optharness.experiments import runner
 
     class JointModel(EvolutionModel):
         def __init__(self, answers):
@@ -391,7 +387,7 @@ def test_skill_and_mechanisms_evolve_as_one_candidate(tmp_path, monkeypatch, ada
     monkeypatch.setattr(runner, "make_worker", lambda cfg: fake)
     settings = {
         "algorithm": "skillopt", "algorithm_adapter_version": adapter, "benchmark": "gsm8k",
-        "data_source": "fixture", "model": "target-test", "composer_model": "composer-test",
+        "data_source": "fixture", "model": "target-test", "composer_model": "composer-test", "composer_strategy": "preset-v1",
         "mechanism_model": "evolution-test", "train_samples": 9, "optimizer_train_samples": 8,
         "dev_samples": 2, "test_samples": 2, "optimization_rounds": 2,
         "max_optimizer_calls": 28,
@@ -436,7 +432,7 @@ def test_skill_and_mechanisms_evolve_as_one_candidate(tmp_path, monkeypatch, ada
 
 
 def test_composer_exhaustion_uses_default_harness_config(tmp_path, monkeypatch):
-    from optrsi.experiments import runner
+    from optharness.experiments import runner
 
     class ComposerFailureModel(EvolutionModel):
         def complete(self, messages, **kwargs):
@@ -454,7 +450,7 @@ def test_composer_exhaustion_uses_default_harness_config(tmp_path, monkeypatch):
         "benchmark": "gsm8k",
         "model": "target-test",
         "worker_model": "target-test",
-        "composer_model": "composer-test",
+        "composer_model": "composer-test", "composer_strategy": "preset-v1",
         "db_path": str(tmp_path / "composer-fallback.db"),
         "train_samples": 1,
         "dev_samples": 1,

@@ -1,9 +1,9 @@
 import sys, pathlib, json
 sys.path.insert(0,str(pathlib.Path(__file__).parents[1]/'src'))
-from optrsi.algorithms import ALGORITHMS
-from optrsi.benchmarks import BENCHMARKS, get_benchmark
-from optrsi.experiments import run_experiment
-from optrsi.storage import Storage
+from optharness.algorithms import ALGORITHMS
+from optharness.benchmarks import BENCHMARKS, get_benchmark
+from optharness.experiments import run_experiment
+from optharness.storage import Storage
 
 def test_catalogs():
  assert set(ALGORITHMS)=={'skillopt','gepa','opro','evoprompt','reasoningbank'}
