@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report
+    url: https://github.com/ANative-Lab/OptHarness/security/advisories/new
+    about: Please report security vulnerabilities privately via GitHub Security Advisories instead of public issues.
+  - name: Contributing Guide
+    url: https://github.com/ANative-Lab/OptHarness/blob/main/CONTRIBUTING.md
+    about: Read our guidelines for filing issues, proposing changes, and submitting pull requests.

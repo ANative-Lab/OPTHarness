@@ -1,0 +1,57 @@
+name: New Component / Algorithm / Benchmark / Harness Proposal
+description: Propose integrating a new harness component, RSI algorithm, benchmark dataset, or external harness adapter
+title: "[Component]: "
+labels: ["component-proposal", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template to propose a new Harness Component, `RSIAlgorithm`, `Benchmark`, or `ExternalHarnessAgent` for OptHarness. All proposals must be written in **English**.
+
+  - type: dropdown
+    id: component_type
+    attributes:
+      label: Component Type
+      options:
+        - Harness Component (`src/optharness/components/` + `registry.json`)
+        - RSI Algorithm (`src/optharness/algorithms/`)
+        - Benchmark (`src/optharness/benchmarks/`)
+        - External Harness Adapter (`src/optharness/out_harness/`)
+    validations:
+      required: true
+
+  - type: input
+    id: component_name
+    attributes:
+      label: Proposed Name / Identifier
+      placeholder: e.g., `tree-search-planner`, `mipro`, `humaneval`, `codex-cli`
+    validations:
+      required: true
+
+  - type: textarea
+    id: reference
+    attributes:
+      label: Upstream Reference, Paper & License
+      description: Provide links to the paper, repository, or public dataset, and state its license (must be compatible with MIT distribution or optional external install).
+    validations:
+      required: true
+
+  - type: textarea
+    id: integration
+    attributes:
+      label: Integration & Reproducibility Plan
+      description: |
+        - For **Harness Components**: Target dimension (`execution`, `planning`, `memory`, `context`, `tools`, `skills`, `verification`, `stopping`, `multi_agent`), registry metadata, and compatibility with Builder/Exporter.
+        - For **Algorithms**: How it fits `RSIAlgorithm.optimize(...)`, required budgets/worker calls, and any differences from the paper.
+        - For **Benchmarks**: Public data source, split protocol, scoring metric, and how a clean clone downloads/verifies data.
+        - For **External Harnesses**: SDK/runtime prerequisites, trust boundaries, and how it implements `ExternalHarnessAgent`.
+    validations:
+      required: true
+
+  - type: textarea
+    id: offline_testing
+    attributes:
+      label: Offline Testing Strategy
+      description: How will this component be tested in CI (`pytest`) without real API keys or proprietary data?
+    validations:
+      required: true
