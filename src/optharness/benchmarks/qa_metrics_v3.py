@@ -1,6 +1,6 @@
 """Independent answer scorers: SearchQA text EM/F1, official QA conventions.
 
-SearchQA follows the Unicode text protocol used by FlashRSI_Test; TriviaQA
+SearchQA follows the normalized Unicode text protocol; TriviaQA
 follows its v1.0 normalization; HotpotQA follows answer-only official scoring.
 These are distinct protocols, not a single generic normalization function.
 """

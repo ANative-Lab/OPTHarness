@@ -27,7 +27,7 @@ def render_context(value):
 
 def _range(url,start=None,end=None):
     value='bytes=-65536' if start is None else f'bytes={start}-{end}'
-    request=urllib.request.Request(url+('&' if '?' in url else '?')+'optharness_context_range='+value.replace('=','').replace('-','_'),headers={'Range':value,'User-Agent':'OPTHarness/context-v2'})
+    request=urllib.request.Request(url+('&' if '?' in url else '?')+'optharness_context_range='+value.replace('=','').replace('-','_'),headers={'Range':value,'User-Agent':'OptHarness/context-v2'})
     with urllib.request.urlopen(request,timeout=90) as response:
         if response.status!=206:raise ValueError('Context source must support byte ranges')
         lohi,total=response.headers['Content-Range'].split(' ')[1].split('/')

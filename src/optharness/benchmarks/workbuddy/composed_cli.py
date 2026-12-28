@@ -1,4 +1,4 @@
-"""Run one configured OPTHarness Agent in a WorkBuddy task container."""
+"""Run one configured OptHarness Agent in a WorkBuddy task container."""
 
 from contextlib import redirect_stdout
 import json

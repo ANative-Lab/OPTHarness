@@ -1,4 +1,4 @@
-"""Repository mechanisms use the OPTHarness host for all model requests."""
+"""Repository mechanisms use the OptHarness host for all model requests."""
 from dataclasses import dataclass
 from functools import lru_cache
 import hashlib

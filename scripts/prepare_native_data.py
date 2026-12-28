@@ -1,6 +1,6 @@
 """Cache all upstream Train rows plus the frozen labelled evaluation split.
 
-Independent of FlashRSI. Project parquet columns over HTTP Range rather than
+Project parquet columns over HTTP Range rather than
 downloading retrieval contexts. Every shard and row group is visited. Outputs
 are atomic; a ready manifest is written only after all rows have been read.
 """
@@ -32,7 +32,7 @@ def read_range(url, start=None, end=None):
     request_url = url + ('&' if '?' in url else '?') + 'optharness_range=' + value.replace('=', '').replace('-', '_')
     for attempt in range(5):
         try:
-            request = urllib.request.Request(request_url, headers={'Range': value, 'User-Agent': 'OPTHarness/native-data'})
+            request = urllib.request.Request(request_url, headers={'Range': value, 'User-Agent': 'OptHarness/native-data'})
             with urllib.request.urlopen(request, timeout=90) as response:
                 if response.status != 206:
                     raise RuntimeError('Dataset server must support HTTP Range')

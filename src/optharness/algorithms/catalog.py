@@ -1,7 +1,7 @@
 """Independent prompt/skill adapters with explicit, auditable selection.
 
 These implement the named search mechanisms, not the upstream paper defaults
-or FlashRSI's filesystem agent. Test data is never passed to this module.
+or upstream filesystem agents. Test data is never passed to this module.
 """
 from __future__ import annotations
 import json

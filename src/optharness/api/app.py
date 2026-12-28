@@ -101,7 +101,7 @@ async def lifespan(app):
     yield
     queue.stop()
 
-app=FastAPI(title='OPTHarness',version='0.2.0',lifespan=lifespan)
+app=FastAPI(title='OptHarness',version='0.3.0',lifespan=lifespan)
 WEB_ROOT=Path(__file__).resolve().parents[3]/'web'
 app.mount('/assets',StaticFiles(directory=WEB_ROOT/'assets',check_dir=False),name='assets')
 from optharness.api.research import register_research_routes

@@ -1,4 +1,4 @@
-"""Regressions for the defects found by comparison with FlashRSI."""
+"""Regression tests for optimization candidate selection and feedback edge cases."""
 import json
 import pytest
 from optharness.algorithms import get_algorithm, ALGORITHMS
