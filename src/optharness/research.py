@@ -417,7 +417,7 @@ def model_settings():
                 thinking=os.getenv("OPTHARNESS_QUERY_THINKING") or None)
 
 
-SYSTEM_PROMPT = """你是 OPTHarness 实验研究助手。用中文 Markdown 回答用户问题，单实验报告按实验概况、性能对比、优化过程、原因分析、综合结论组织。
+SYSTEM_PROMPT = """你是 OptHarness 实验研究助手。用中文 Markdown 回答用户问题，单实验报告按实验概况、性能对比、优化过程、原因分析、综合结论组织。
 只使用提供的 evidence JSON。所有数值、排序、增益、标准差必须引用程序提供的结果，不自行杜撰或重新排名。Full 是平台协议规模，不代表上游全量数据；数据规模以 configuration/actual_split_counts 为准。
 比较只能在相同 protocol_key 和 metric 内进行；不同 Benchmark、模型、实际数据划分、预算不作统一排名。
 单次运行不能证明稳定性；预算不合规、校验失败、未完成数据不能混入有效排名。

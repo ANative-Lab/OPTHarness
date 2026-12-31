@@ -1,10 +1,16 @@
-# API 与接入协议
+# API & Integration Protocol
 
-启动 `.venv/bin/optharness web --host 127.0.0.1 --port 8773`，OpenAPI 见 `/docs`。
+Start the backend and web dashboard with:
 
-## 提交比较
+```bash
+optharness web --host 127.0.0.1 --port 8773
+```
 
-`POST /api/comparisons` 返回202。所有选中的算法共享相同实验条件；默认复用相同配置的 pending/running/completed/full_completed 记录。
+Interactive OpenAPI documentation is available at `/docs`.
+
+## Submitting Comparisons
+
+`POST /api/comparisons` returns HTTP `202`. All selected algorithms share the same frozen experimental protocol; by default, existing `pending`, `running`, `completed`, or `full_completed` runs with an identical configuration are reused.
 
 ```json
 {
@@ -28,68 +34,80 @@
 }
 ```
 
-Full 请求设 `mode:full`，省略 Train/Dev/Test：comparison-v3 平台固定参考子集、seed42、默认3轮。GSM8K256/128/512、SearchQA400/200/1400、HotpotQA150/300/300、TriviaQA150/150/300；所选Train全部用于算法，不是上游全量。Pilot默认值按Benchmark缩小，默认2轮，数量与种子可修改。Target / Worker 默认同模型，可额外指定 `worker_model`。密钥和服务器路径不能由浏览器传入，读取本项目 `.env`。响应含 `batch_id`、共享 `config` 和逐算法 `runs[{run_id,algorithm,status,reused_existing}]`。
+### Protocol & Budget Rules
 
-`thinking` 可为 `null`（模型默认）、`enabled` 或 `disabled`，默认不强制关闭GLM思考。非思考Qwen/DeepSeek比较显式设置 `disabled`。模型和思考模式进入冻结协议，变更须新建比较；不支持逐题切换模型。默认响应上限8192，超时180秒，2次HTTP重试；截断响应不会用于完整评分。
+- **Full Mode**: Set `"mode": "full"` and omit `train_samples`, `dev_samples`, and `test_samples` to use the `comparison-v3` fixed reference subsets (`seed=42`, default 3 rounds): GSM8K `256/128/512`, SearchQA `400/200/1400`, HotpotQA `150/300/300`, TriviaQA `150/150/300`. All selected Train samples are exposed to the optimizer (this is a fixed reference subset, not the full upstream pool).
+- **Pilot Mode**: Defaults to smaller per-benchmark splits and 2 optimization rounds; sample counts and seeds are configurable.
+- **Model & Credentials**: Target and Worker default to the same model; `worker_model` can be set separately. API keys and server base URLs are never accepted from browser requests—they are read strictly from server environment variables or the project `.env` file.
+- **Response**: Returns `batch_id`, the resolved shared `config`, and per-algorithm `runs[{run_id, algorithm, status, reused_existing}]`.
+- **Thinking Mode**: `thinking` accepts `null` (provider default), `"enabled"`, or `"disabled"`. Model ID and `thinking` mode are frozen into the protocol key; changing either requires a new comparison. Default `max_tokens` is `8192`, `timeout` is `180` seconds, and HTTP `retries` is `2`. Truncated responses (`finish_reason="length"`) are never scored as complete answers.
+- **Logical Search Budget**: `max_optimizer_calls` enforces an equal logical call budget per algorithm (counting Target task evaluations and Worker proposals). HTTP retries are tracked separately in the request ledger, and Baseline and final Test evaluations are accounted outside the optimization cap. Test evaluation runs only after candidate selection completes; exhausting the budget never records partial candidate scores as a complete result.
 
-每算法 `max_optimizer_calls` 是相同的逻辑搜索额度，Target 任务 / Worker 提案各计一次；重试在请求账本中记录，Baseline / 最终 Test 另计。不能把实际用量不同解读为等 Token 消耗。完成候选选择后才评估 Test，额度结束不会把部分候选评分当完整结果。
+## Query & Monitoring Endpoints
 
-## 查询和监控
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | Service and background worker liveness |
+| `GET /api/catalog` | Registered algorithms, benchmarks, and public model metadata |
+| `GET /api/experiments` | Run status, phase, task progress, token usage, request counts, and elapsed time |
+| `GET /api/experiments/{id}` | Full results, config, evaluated task IDs, snapshot diff, trace, events, and predictions |
+| `GET /api/experiments/{id}?compact=true` | Compact preview with up to 100 predictions and the 100 most recent events |
+| `GET /api/experiments/{id}/events` | Paginated event stream (`after_id`, `limit`) |
+| `GET /api/experiments/{id}/predictions` | Paginated per-sample predictions (`phase`, `offset`, `limit`) |
+| `POST /api/experiments/{id}/cancel` | Cancel an active run while preserving checkpoints |
+| `POST /api/experiments/{id}/resume` | Resume a `failed`, `cancelled`, or `stopped` run (returns `409` otherwise) |
+| `GET /api/leaderboard` | Valid completed public-data results aggregated by frozen protocol |
+| `GET /api/leaderboard/export` | Export filtered leaderboard (`format=csv\|md`) |
+| `GET /api/experiments/{id}/analysis` | Read-only experiment evidence: computed metrics, paired diagnostics, snapshot diff, and ordered trace |
+| `GET /api/research/status` | Research assistant model name, configuration status, read-only capabilities, and streaming mode (no secrets) |
+| `POST /api/query` | Deterministic data retrieval + optional LLM analysis, or an editable comparison draft (never auto-runs experiments) |
+| `POST /api/query/stream` | SSE stream emitting stage progress, retrieved evidence, heartbeats, and final analysis |
 
-| 接口 | 用途 |
-|---|---|
-| GET `/api/health` | 服务与 Worker 存活 |
-| GET `/api/catalog` | 算法及 Benchmark |
-| GET `/api/experiments` | 状态、阶段、任务进度、Token、请求数与耗时 |
-| GET `/api/experiments/{id}` | 完整结果、配置、实际任务 ID、Snapshot Diff、Trace、事件与预测 |
-| GET `/api/experiments/{id}?compact=true` | 最多100条预测与最近100事件预览 |
-| GET `/api/experiments/{id}/events` | `after_id/limit` 分页事件 |
-| GET `/api/experiments/{id}/predictions` | `phase/offset/limit` 分页逐题记录 |
-| POST `/api/experiments/{id}/cancel` | 取消，保留检查点 |
-| POST `/api/experiments/{id}/resume` | 恢复 Failed / Cancelled / Stopped；其他409 |
-| GET `/api/leaderboard` | 真实有效完整结果，同协议算法聚合 |
-| GET `/api/leaderboard/export` | 筛选结果导出，`format=csv|md` |
-| GET `/api/experiments/{id}/analysis` | 只读实验分析证据：程序计算指标、配对诊断、快照差异与有序轨迹 |
-| GET `/api/research/status` | 查询模型名称、是否配置、只读能力与流式模式；不返回密钥 |
-| POST `/api/query` | 真实数据检索 + 可选 LLM 分析，或可编辑草案，不自动执行实验 |
-| POST `/api/query/stream` | SSE 阶段进度、证据、心跳及完整分析结果 |
+### Leaderboard & Query Parameters
 
-排行榜参数：`mode=pilot|full`、`benchmark`、`model`、`protocol_key`、`algorithm`、`seed`、`test_samples`、`sort=optimized_mean|delta_mean|tokens_mean|runtime_mean`。返回均值、标准差、运行次数和各 run ID。API 可能返回多个独立配置；每个配置分别排名，Web 始终选定一个配置展示。Test 不完整、输出失败、校验错误或累计预算不合规记录不进入对应标准榜。历史有效公开数据实验按实际 Full/Pilot 模式读取，原协议不变。
-
-查询示例：`{"question":"GSM8K Full GEPA 和 SkillOpt 哪个好？","context":{"mode":"full","benchmark":"gsm8k","model":"glm-5.3-flash","protocol_key":"可选"}}`。返回 `answer/results/groups/progress/filters`；创建类问题另含可编辑 `draft`。
-
-### 真实数据研究助手
-
-单实验请求示例：
+- **Leaderboard query params**: `mode=pilot|full`, `benchmark`, `model`, `protocol_key`, `algorithm`, `seed`, `test_samples`, `sort=optimized_mean|delta_mean|tokens_mean|runtime_mean`. Returns mean, sample standard deviation, run count, and run IDs per protocol group. Runs with incomplete Test sets, output failures, validation errors, or budget violations are excluded from standard leaderboards.
+- **Query request example**:
 
 ```json
 {
-  "question": "请分析实验 exp_20261109_211806_873d7aaa，说明是否提升，以及原因证据是否充分。",
+  "question": "Which performs better on GSM8K Full: GEPA or SkillOpt?",
+  "context": {
+    "mode": "full",
+    "benchmark": "gsm8k",
+    "model": "glm-5.3-flash",
+    "protocol_key": "optional"
+  }
+}
+```
+
+Returns `answer`, `results`, `groups`, `progress`, and `filters`; comparison-creation prompts also include an editable `draft`.
+
+### Grounded Research Assistant
+
+Single-experiment analysis request example:
+
+```json
+{
+  "question": "Analyze experiment exp_20261109_211806_873d7aaa and explain whether performance improved and what evidence supports it.",
   "history": [],
   "context": {},
   "use_llm": true
 }
 ```
 
-- `question` 必须为 1–6000 字符；`history` 最多 12 条 `user/assistant` 文本消息，单条最多 12000 字符；不接受 system 消息。
-- `context` 支持 `run_id/run_ids`、`benchmark/benchmarks`、`algorithms`、`mode/modes`、`model/models`、`protocol_key`；列表最多 5 项。显式问题优先于旧上下文；指代追问继承实验，新的跨实验问题清除旧实验范围。未指定模式时检索 Full 与 Pilot，并按实际冻结协议隔离。
-- `use_llm:false` 返回确定性的程序数据报告，不调用模型。客户端不允许传入模型服务地址、密钥、SQL、工具或任何写操作。
-- 响应保留 `answer/results/groups/progress/filters`，新增 `facts/evidence/sources/context/engine/model/model_status/notice`。`engine=llm` 仅表示真实模型成功返回；`engine=data` 明确表示程序数据报告。失败时 `model_status=error`，缺少密钥时为 `unconfigured`；没有相关证据时为 `no_data`。保留真实数值而不编造总结。
-- `evidence.experiments[].metrics` 包含 `baseline/optimized/delta/delta_pp/relative_percent`；基线为 0 或缺失时相对比例为 `null`。配对任务从最终 Baseline/Optimized 实际预测重新计数；执行错误与答错分开统计。
-- `evidence.groups` 复用既有排行榜校验和冻结协议。均值、样本标准差、并列排名、单次最高增益、正提升率及退化次数由程序计算。n=1 的标准差和稳定性排名为 `null`。`relative_percent_of_means` 表示均值之间的相对变化。
-- 保留按 Token 消耗或耗时提问的能力，分别按 `tokens_mean` / `runtime_mean` 升序排列同协议记录；未知消耗不填零。历史下限账本、缓存与并发对消耗/耗时比较的限制会明确提示。
-- `evidence.coverage` 标明全部匹配、有效、分组和本次展示数量。最近实验默认 20 条，支持指定至 100 条；其他清单默认展示最近 60 条，组内统计仍包含全部匹配有效记录。单次详细分析最多 5 个实验。轨迹、差异、示例和模型上下文节选都会标注限制，完整记录仍可访问原接口。
-- 跨实验分析排除 fixture、本地测试模型及未注明公开数据来源的工程记录，`excluded_engineering_runs` 显示排除数量。明确提供这些记录的实验 ID 仍可审计，报告会标记工程性质，不冒充真实公开 Benchmark 结果。
-- `sources` 含实验 ID、Benchmark、页面 URL 和原始 API URL。模型引用未检索到的实验 ID 时会丢弃回答，返回程序报告。解释本身仍需研究者结合证据审核，快照差异和 Test 变化不等于因果已验证。
-- SSE 事件依次为 `status`、`evidence`、`status`、可重复 `heartbeat`、`result`；失败为 `error`。现有模型客户端在完成传输校验后返回整段报告，未对已完成文本模拟 Token 流。停止接收不能撤回已发出的模型 HTTP 请求；最多两个并发分析，超限返回 429。
-- 所有新数据读取使用 SQLite `mode=ro` + `query_only=ON`，不运行数据库初始化、迁移或写入。检索事务在模型调用前关闭，模型没有 SQL 或写工具。聊天历史只在前端 localStorage 保存。
+- **Input bounds**: `question` must be 1–6,000 characters; `history` supports up to 12 `user`/`assistant` text messages (max 12,000 characters each); `system` role messages are rejected.
+- **Context scoping**: `context` accepts `run_id`/`run_ids`, `benchmark`/`benchmarks`, `algorithms`, `mode`/`modes`, `model`/`models`, and `protocol_key` (up to 5 items per list). Explicit question filters override prior context; follow-up references inherit the active experiment while new cross-experiment questions clear single-run scope.
+- **Deterministic vs. LLM mode**: `use_llm: false` returns a deterministic programmatic report without calling any model. Clients can never pass base URLs, API keys, raw SQL, tools, or write actions.
+- **Response provenance**: Includes `facts`, `evidence`, `sources`, `context`, `engine`, `model`, `model_status`, and `notice`. `engine="llm"` is set only when a real model call succeeds; `engine="data"` indicates the deterministic programmatic report. Missing credentials report `model_status="unconfigured"`, call failures report `"error"`, and empty matches report `"no_data"`.
+- **Evidence computation**: `evidence.experiments[].metrics` reports `baseline`, `optimized`, `delta`, `delta_pp`, and `relative_percent` (`null` if baseline is 0 or missing). Paired task transitions are recomputed from actual Baseline/Optimized predictions, separating execution errors from wrong answers.
+- **Group statistics**: `evidence.groups` reuses leaderboard validation and protocol isolation. Means, sample standard deviations (`null` when `n=1`), tied ranks, max single-run gain, positive-gain rate, and regression counts are computed programmatically.
+- **Efficiency queries**: Supports ranking same-protocol runs by `tokens_mean` or `runtime_mean` ascending; missing usage values are never filled with zero, and ledger/caching/concurrency caveats are surfaced explicitly.
+- **Coverage & engineering-run filtering**: `evidence.coverage` reports total matched, valid, grouped, and displayed counts (default 20 recent runs, up to 100; max 5 runs in detailed analysis). Cross-experiment analytics exclude fixture, local-heuristic, and non-public engineering runs (`excluded_engineering_runs`); querying those run IDs explicitly still allows auditing with clear engineering labels.
+- **Hallucination guard & streaming**: `sources` lists experiment IDs, benchmarks, UI URLs, and API URLs. If an LLM response cites an experiment ID that was not retrieved, the response is discarded and replaced with the programmatic report. SSE events follow `status` → `evidence` → `status` → optional `heartbeat` → `result` (or `error`). At most two concurrent analyses are permitted (`429` when exceeded).
+- **Read-only SQLite isolation**: All research queries open SQLite with `mode=ro` and `PRAGMA query_only=ON`, running no migrations or writes. The read transaction closes before any model call is issued. Chat history is stored only in browser `localStorage`.
 
-## 历史兼容和扩展
+## Compatibility & Extension Contracts
 
-`/api/pilot-matrix`、`/api/full-matrix` 默认使用 comparison-v3，与网页创建一致；`/api/profiles` 返回各Benchmark两种模式的默认值。显式指定旧 optimization_profile 才提交历史配置。`/api/experiments` 的公开数据单算法创建委托新比较入口。旧 native/comparison-v1/v2 的记录单独展示，不修改、不混排。fixture与本地模型仅作工程验证。
-
-队列默认 Pilot / Full 各两个标准通道；历史 Custom 通道保持兼容。`OPTHARNESS_EXPERIMENT_WORKERS` 控制标准通道数，`OPTHARNESS_CUSTOM_WORKERS` 控制历史通道数。跨实验共享32个API请求并发槽（单Web进程），由 `OPTHARNESS_MAX_CONCURRENT_REQUESTS` 控制。真实请求失败会记录原因并按配置重试，绝不静默换成本地模型。成功调用通过检查点复用。
-
-新增算法实现 `RSIAlgorithm.optimize(...)` 并注册；新增 Benchmark 实现加载、评分和指标 schema，同时注册留出完整规模与数据准备清单。模型接口 `complete(messages, **kwargs) -> (text, Usage)`。协议冻结模型、数据哈希、实际样本 ID、种子、预算、适配器与评分版本，恢复不得修改这些条件。
-
-结果包含 `metric_schema`、每阶段和逐题 `metrics`、`delta_percentage_points`、`relative_improvement`、配对逐题改善/退化诊断；Test 诊断不能用于挑选优化候选。计费价格未配置时不估算费用。Token 包括 Target / Worker，排行榜复用 Baseline 时按逻辑比较消耗计入，实际 API 账本在详情独立保留。
+- `/api/pilot-matrix` and `/api/full-matrix` default to `comparison-v3`; `/api/profiles` returns default Pilot/Full settings per benchmark. Legacy profiles (`native`, `comparison-v1`, `comparison-v2`) remain readable in isolation without altering or mixing historical records.
+- Background queue channels default to `OPTHARNESS_EXPERIMENT_WORKERS=4` (standard Pilot/Full lanes) and `OPTHARNESS_CUSTOM_WORKERS=1` (legacy custom lane). Global API request concurrency across experiments in a single web process is bounded by `OPTHARNESS_MAX_CONCURRENT_REQUESTS` (default `32`). Failed real model requests are logged and retried per config and never silently fall back to `local-heuristic`.
+- To add an algorithm, subclass `RSIAlgorithm` (`src/optharness/algorithms/base.py`) and register it in `src/optharness/algorithms/catalog.py`. To add a benchmark, subclass `Benchmark` (`src/optharness/benchmarks/base.py`) and register it in `src/optharness/benchmarks/catalog.py`. Model clients implement `complete(messages, **kwargs) -> (text, Usage)`. Frozen protocols lock model, data hash, sample IDs, seeds, budgets, adapter version, and scorer version across resumes.

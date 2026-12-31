@@ -1,7 +1,7 @@
-"""Prepare pinned real MuSiQue-Ans/MATH pools entirely within OPTHarness.
+"""Prepare pinned real MuSiQue-Ans/MATH pools entirely within OptHarness.
 
 Run: .venv/bin/python scripts/prepare_extended_data.py --benchmarks musique math
-Downloads source files once. Never imports or reads the reference project.
+Downloads public upstream source files once.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -31,7 +31,7 @@ def download(url,root):
     if not path.exists():
         for attempt in range(3):
             try:
-                request=urllib.request.Request(url,headers={'User-Agent':'OPTHarness/extended-data'})
+                request=urllib.request.Request(url,headers={'User-Agent':'OptHarness/extended-data'})
                 with urllib.request.urlopen(request,timeout=60) as response,path.with_suffix('.partial').open('wb') as out:
                     expected=int(response.headers.get('Content-Length','0'));size=0
                     while chunk:=response.read(1024*1024):out.write(chunk);size+=len(chunk)

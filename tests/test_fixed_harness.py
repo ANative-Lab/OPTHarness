@@ -1,4 +1,4 @@
-"""Run a fixed Harness with an OPTHarness experiment configuration."""
+"""Run a fixed Harness with an OptHarness experiment configuration."""
 
 import argparse
 import json
@@ -52,7 +52,7 @@ def test_fixed_harness_across_phases(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True, help="Existing OPTHarness experiment YAML or JSON")
+    parser.add_argument("--config", required=True, help="Existing OptHarness experiment YAML or JSON")
     parser.add_argument("--algorithm", choices=sorted(ALGORITHMS))
     parser.add_argument("--benchmark", choices=sorted(BENCHMARKS))
     args = parser.parse_args()

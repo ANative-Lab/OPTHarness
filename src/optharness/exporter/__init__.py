@@ -150,7 +150,7 @@ def _write_wheel(path, name, version, plan):
         f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\nRequires-Python: >=3.10\n"
         f"Summary: Standalone {name} Harness\n{requirements}\n"
     ).encode()
-    files[f"{info}/WHEEL"] = b"Wheel-Version: 1.0\nGenerator: OPTHarness\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+    files[f"{info}/WHEEL"] = b"Wheel-Version: 1.0\nGenerator: OptHarness\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
     records = []
     with ZipFile(path, "w") as wheel:
         for key, data in sorted(files.items()):

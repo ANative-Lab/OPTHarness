@@ -3,7 +3,7 @@ import json, os, time, random, urllib.request, urllib.error
 import http.client
 from dataclasses import dataclass, field
 from pathlib import Path
-from .catalog import credential_env, model_api_key
+from .catalog import base_url_env, credential_env, model_api_key, model_base_url
 from .task_budget import task_budget
 
 def _load_project_env():
@@ -163,8 +163,8 @@ class LocalHeuristicModel:
 
 class OpenAICompatibleClient:
     def __init__(self, base_url=None, api_key=None, model=None, temperature=.2, max_tokens=512, timeout=60, retries=2, thinking=None, stream=True, max_output_tokens=None):
-        self.base_url=(base_url or os.getenv("OPTHARNESS_BASE_URL","https://aokapi.com/v1")).rstrip("/")
         self.model=model or os.getenv("OPTHARNESS_TARGET_MODEL","glm-5.3-flash")
+        self.base_url=(base_url or model_base_url(self.model)).strip().rstrip("/")
         self.api_key=api_key if api_key is not None else model_api_key(self.model)
         self.temperature=float(temperature); self.max_tokens=int(max_tokens); self.timeout=float(timeout); self.retries=int(retries)
         self.thinking=thinking
@@ -205,9 +205,13 @@ class OpenAICompatibleClient:
             return ({'role':'assistant','content':text} if structured else text),u
         if self.stream and not structured:
             payload.update(stream=True,stream_options={'include_usage':True})
-        if not self.api_key: raise ModelError(f'{self.model} requires {credential_env(self.model)} in the project .env file','auth')
+        if not self.api_key: raise ModelError(f'{self.model} requires {credential_env(self.model)} in the environment or project .env file','auth')
+        if not self.base_url:
+            env_hint = base_url_env(self.model)
+            hint = f'{env_hint} or OPTHARNESS_BASE_URL' if env_hint != 'OPTHARNESS_BASE_URL' else 'OPTHARNESS_BASE_URL'
+            raise ModelError(f'{self.model} requires {hint} (or base_url) to be configured','config')
         if self._fatal_error: raise self._fatal_error
-        headers={"Content-Type":"application/json","Authorization":f"Bearer {self.api_key}","X-API-Key":self.api_key,"User-Agent":"OPTHarness/0.1"}; usage=Usage()
+        headers={"Content-Type":"application/json","Authorization":f"Bearer {self.api_key}","X-API-Key":self.api_key,"User-Agent":"OptHarness/0.3"}; usage=Usage()
         last=None; transient_retries=0
         ceiling=self.max_output_tokens or int(payload['max_tokens'])
         if int(payload['max_tokens'])>ceiling:
@@ -303,7 +307,8 @@ class OpenAICompatibleClient:
             except (urllib.error.URLError,OSError,http.client.HTTPException) as e:
                 reason=getattr(e,'reason',e)
                 category='timeout' if isinstance(reason,TimeoutError) else 'network'
-                last=e; current.errors.append({"category":category,"message":str(e)})
+                err_msg=str(e).replace(self.api_key,'[REDACTED]') if self.api_key else str(e)
+                last=e; current.errors.append({"category":category,"message":err_msg})
             except (ModelError,ValueError,KeyError,TypeError) as e:
                 category=e.category if isinstance(e,ModelError) else 'response'
                 last=e; current.errors.append({'category':category,'message':str(e)})

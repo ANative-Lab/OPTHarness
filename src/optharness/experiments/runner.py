@@ -115,8 +115,8 @@ def load_config(path=None, overrides=None):
     if cfg.get('max_cost_usd') is not None:
         if cfg['max_cost_usd']<=0 or any(cfg.get(k) is None or cfg[k]<0 for k in ('input_price_per_million','output_price_per_million')):
             raise ValueError('A monetary budget requires positive max_cost_usd and explicit nonnegative token prices')
-    cfg['base_url']=(cfg.get('base_url') or os.getenv('OPTHARNESS_BASE_URL','https://aokapi.com/v1')).rstrip('/')
-    cfg['worker_base_url']=(cfg.get('worker_base_url') or cfg['base_url']).rstrip('/')
+    cfg['base_url']=(cfg.get('base_url') or os.getenv('OPTHARNESS_BASE_URL','')).strip().rstrip('/')
+    cfg['worker_base_url']=(cfg.get('worker_base_url') or cfg['base_url']).strip().rstrip('/')
     if cfg.get('out_harness'):
         from optharness.out_harness import get_harness
         external = get_harness(cfg['out_harness'])

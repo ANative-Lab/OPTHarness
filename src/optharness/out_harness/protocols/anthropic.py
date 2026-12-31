@@ -21,7 +21,7 @@ class AnthropicProtocol(ProtocolAdapter):
     def decode_request(self, payload):
         if payload.get('thinking', {}).get('type') not in (None, 'disabled'):
             raise ProtocolError('Extended thinking is not supported by this bridge')
-        # Claude Code adds effort automatically. OPTHarness owns model parameters,
+        # Claude Code adds effort automatically. OptHarness owns model parameters,
         # so this one SDK field is deliberately ignored, never forwarded.
         output_config = payload.get('output_config') or {}
         if not isinstance(output_config, dict) or set(output_config) - {'effort'}:

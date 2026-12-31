@@ -87,3 +87,77 @@ def test_env_loader_ignores_unrelated_working_directory(tmp_path):
     (tmp_path / '.env').write_text('OPTHARNESS_UNRELATED_SENTINEL=wrong-project\n')
     command = 'import os; import optharness.models.client; assert "OPTHARNESS_UNRELATED_SENTINEL" not in os.environ'
     subprocess.run([sys.executable, '-c', command], cwd=tmp_path, check=True)
+
+
+def test_no_default_relay_url_and_missing_base_url_error(monkeypatch):
+    monkeypatch.delenv('OPTHARNESS_BASE_URL', raising=False)
+    monkeypatch.delenv('OPTHARNESS_CLAUDE_BASE_URL', raising=False)
+    client = OpenAICompatibleClient(model='gpt-4o', api_key='sk-test-secret')
+    assert client.base_url == ''
+    with pytest.raises(ModelError, match='OPTHARNESS_BASE_URL') as exc:
+        client.complete([{'role': 'user', 'content': 'hello'}])
+    assert exc.value.category == 'config'
+
+
+def test_custom_model_routing_and_family_base_url_override(monkeypatch):
+    monkeypatch.setenv('OPTHARNESS_BASE_URL', 'https://api.example.com/v1/')
+    monkeypatch.setenv('OPTHARNESS_API_KEY', 'sk-default-key')
+    monkeypatch.setenv('OPTHARNESS_CLAUDE_API_KEY', 'sk-claude-key')
+    monkeypatch.setenv('OPTHARNESS_CLAUDE_BASE_URL', 'https://claude-proxy.example.com/v1/')
+
+    custom = OpenAICompatibleClient(model='ollama/llama3.3')
+    assert custom.base_url == 'https://api.example.com/v1'
+    assert custom.api_key == 'sk-default-key'
+
+    claude = OpenAICompatibleClient(model='claude-sonnet-5')
+    assert claude.base_url == 'https://claude-proxy.example.com/v1'
+    assert claude.api_key == 'sk-claude-key'
+
+    monkeypatch.delenv('OPTHARNESS_CLAUDE_BASE_URL', raising=False)
+    claude_fallback = OpenAICompatibleClient(model='claude-sonnet-5')
+    assert claude_fallback.base_url == 'https://api.example.com/v1'
+
+
+def test_api_key_is_redacted_in_http_errors():
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    secret = 'sk-super-secret-value-12345'
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get('Content-Length', 0)))
+            self.send_response(401)
+            self.end_headers()
+            self.wfile.write(f'invalid token: {secret}'.encode('utf-8'))
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = OpenAICompatibleClient(
+            base_url=f'http://127.0.0.1:{server.server_port}/v1',
+            api_key=secret,
+            model='gpt-4o',
+            retries=0,
+        )
+        with pytest.raises(ModelError) as exc:
+            client.complete([{'role': 'user', 'content': 'hello'}])
+        assert exc.value.category == 'auth'
+        assert secret not in str(exc.value)
+        assert '[REDACTED]' in str(exc.value)
+        assert all(secret not in json.dumps(err) for err in exc.value.usage.errors)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_local_heuristic_runs_without_base_url_or_api_key(monkeypatch):
+    monkeypatch.delenv('OPTHARNESS_BASE_URL', raising=False)
+    monkeypatch.delenv('OPTHARNESS_API_KEY', raising=False)
+    client = OpenAICompatibleClient(model='local-heuristic')
+    text, usage = client.complete([{'role': 'user', 'content': 'What is the capital of France?'}])
+    assert text == 'Paris'
+    assert usage.requests == 1
