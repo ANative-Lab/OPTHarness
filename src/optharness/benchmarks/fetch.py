@@ -15,7 +15,7 @@ SPECS={
 }
 
 def _get(url, timeout=30):
-    req=urllib.request.Request(url,headers={"User-Agent":"OptHarness/0.3"})
+    req=urllib.request.Request(url,headers={"User-Agent":"OPTHarness/0.3"})
     last=None
     for attempt in range(3):
         try:

@@ -211,7 +211,7 @@ class OpenAICompatibleClient:
             hint = f'{env_hint} or OPTHARNESS_BASE_URL' if env_hint != 'OPTHARNESS_BASE_URL' else 'OPTHARNESS_BASE_URL'
             raise ModelError(f'{self.model} requires {hint} (or base_url) to be configured','config')
         if self._fatal_error: raise self._fatal_error
-        headers={"Content-Type":"application/json","Authorization":f"Bearer {self.api_key}","X-API-Key":self.api_key,"User-Agent":"OptHarness/0.3"}; usage=Usage()
+        headers={"Content-Type":"application/json","Authorization":f"Bearer {self.api_key}","X-API-Key":self.api_key,"User-Agent":"OPTHarness/0.3"}; usage=Usage()
         last=None; transient_retries=0
         ceiling=self.max_output_tokens or int(payload['max_tokens'])
         if int(payload['max_tokens'])>ceiling:

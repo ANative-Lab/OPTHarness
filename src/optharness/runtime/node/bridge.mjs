@@ -7,7 +7,7 @@ const input = lines[Symbol.asyncIterator]();
 const send = value => process.stdout.write(JSON.stringify(value) + '\n');
 async function receive() {
   const {value, done} = await input.next();
-  if (done) throw new Error('OptHarness host disconnected');
+  if (done) throw new Error('OPTHarness host disconnected');
   return JSON.parse(value);
 }
 

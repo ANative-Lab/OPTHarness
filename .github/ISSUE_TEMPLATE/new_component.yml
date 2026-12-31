@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Use this template to propose a new Harness Component, `RSIAlgorithm`, `Benchmark`, or `ExternalHarnessAgent` for OptHarness. All proposals must be written in **English**.
+        Use this template to propose a new Harness Component, `RSIAlgorithm`, `Benchmark`, or `ExternalHarnessAgent` for OPTHarness. All proposals must be written in **English**.
 
   - type: dropdown
     id: component_type

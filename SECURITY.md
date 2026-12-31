@@ -9,7 +9,7 @@ Security fixes are applied to the latest `main` branch and the most recent tagge
 Please do **not** report security vulnerabilities through public GitHub issues, pull requests, or discussions.
 
 Instead, report vulnerabilities privately via **GitHub Security Advisories**:
-- https://github.com/ANative-Lab/OptHarness/security/advisories/new
+- https://github.com/ANative-Lab/OPTHarness/security/advisories/new
 
 Please include as much of the following information as possible:
 - Affected component, file path, or CLI/API endpoint
@@ -21,7 +21,7 @@ We aim to acknowledge reports within **5 business days** and coordinate a fix an
 
 ## Execution Trust Boundaries & User Responsibilities
 
-OptHarness is an experimental research and evaluation framework that supports optional execution paths with elevated system interaction:
+OPTHarness is an experimental research and evaluation framework that supports optional execution paths with elevated system interaction:
 
 1. **Repository Runtime & Exported Harness SDKs (`runtime/`, `exporter/`)**:
    - Repository-task runtimes execute tools and shell commands inside Docker containers and Node.js processes. Treat untrusted prompts, YAML configs, skills, and exported wheels as untrusted code and run them only in isolated environments.

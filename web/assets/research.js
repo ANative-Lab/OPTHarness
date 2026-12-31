@@ -39,7 +39,7 @@ function switchView(name, update=true) {
   if(update&&name!=='detail')setURL(name==='dashboard'?{view:name,mode,benchmark:$('benchFilter').value,model:$('modelFilter').value,protocol:$('protocolFilter').value,algorithm:$('algoFilter').value,sort:$('sortFilter').value}:{view:name});
   if(name==='assistant')renderChat();
   if(changed)window.scrollTo(0,0);
-  document.title=`${({dashboard:mode==='full'?'Full Leaderboard':'Pilot Leaderboard',experiments:'实验记录',create:'新建比较',detail:'实验详情',assistant:'智能分析'})[name]} · OptHarness`;
+  document.title=`${({dashboard:mode==='full'?'Full Leaderboard':'Pilot Leaderboard',experiments:'实验记录',create:'新建比较',detail:'实验详情',assistant:'智能分析'})[name]} · OPTHarness`;
 }
 
 function monitorComparator(a,b) {

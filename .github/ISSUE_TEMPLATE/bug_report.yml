@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a reproducible bug or unexpected behavior in OptHarness
+description: Report a reproducible bug or unexpected behavior in OPTHarness
 title: "[Bug]: "
 labels: ["bug", "triage"]
 body:
@@ -63,7 +63,7 @@ body:
       value: |
         - OS: (e.g., Ubuntu 24.04 / macOS 15 / WSL2)
         - Python version: (e.g., 3.12.x)
-        - OptHarness commit / version: (e.g., `git rev-parse --short HEAD`)
+        - OPTHarness commit / version: (e.g., `git rev-parse --short HEAD`)
         - Installed extras: (e.g., `web`, `data`, `math`, `claude`)
         - Model provider / mode: (e.g., `local-heuristic`, OpenAI-compatible, Ollama)
     validations:

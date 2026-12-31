@@ -1,15 +1,15 @@
-# Contributing to OptHarness
+# Contributing to OPTHarness
 
-Thank you for contributing to **OptHarness**! This guide explains how to report issues, propose new components, and submit Pull Requests.
+Thank you for contributing to **OPTHarness**! This guide explains how to report issues, propose new components, and submit Pull Requests.
 
-All contributions to OptHarness are licensed under the **MIT License**. If you are using a Coding Agent, ensure it reads [`AGENTS.md`](AGENTS.md) and [`docs/OPENSOURCE_SPEC.md`](docs/OPENSOURCE_SPEC.md) before making changes.
+All contributions to OPTHarness are licensed under the **MIT License**. If you are using a Coding Agent, ensure it reads [`AGENTS.md`](AGENTS.md) and [`docs/OPENSOURCE_SPEC.md`](docs/OPENSOURCE_SPEC.md) before making changes.
 
 ---
 
 ## 1. Core Principles
 
 - **English Only**: All issues, Pull Requests, commit messages, documentation (`README.md`, `docs/`), templates, docstrings, and code comments must be written in English.
-- **Unified Project Identity**: Use `OptHarness` in prose/docs/UI (`optharness` for Python package/CLI, `OPTHARNESS_*` for environment variables).
+- **Unified Project Identity**: Use `OPTHarness` in prose/docs/UI (`optharness` for Python package/CLI, `OPTHARNESS_*` for environment variables).
 - **Public & Reproducible**: Never commit API keys, `.env` files, private endpoints, or runtime artifacts (`runs/`, `data/`). Public benchmark workflows must work from a clean clone using public upstream sources.
 - **Respectful Collaboration**: Follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
@@ -21,7 +21,7 @@ Before opening an issue, search existing issues to avoid duplicates. Use the str
 
 1. **Bug Report (`bug_report.yml`)**:
    - Include minimal reproduction steps (prefer `local-heuristic` + `--data-source fixture` or `tests/fixtures/harnesses/direct.yaml` when possible).
-   - Provide your OS, Python version, OptHarness commit hash, and installed extras.
+   - Provide your OS, Python version, OPTHarness commit hash, and installed extras.
    - Redact all API keys, tokens, and private URLs from logs.
 2. **Feature Request (`feature_request.yml`)**:
    - Clearly describe the problem, proposed behavior/API, and alternatives considered.
@@ -34,11 +34,11 @@ Before opening an issue, search existing issues to avoid duplicates. Use the str
 
 ## 3. Development Setup
 
-OptHarness targets Python `>=3.10` (Python `3.12` recommended) on Linux, macOS, or Windows WSL2.
+OPTHarness targets Python `>=3.10` (Python `3.12` recommended) on Linux, macOS, or Windows WSL2.
 
 ```bash
-git clone https://github.com/<your-username>/OptHarness.git
-cd OptHarness
+git clone https://github.com/<your-username>/OPTHarness.git
+cd OPTHarness
 
 python3 -m venv .venv
 source .venv/bin/activate
@@ -112,7 +112,7 @@ Push your branch and open a PR targeting `main`. Fill out every section of [`.gi
 
 ---
 
-## 5. Extending OptHarness
+## 5. Extending OPTHarness
 
 | Extension Point | Location / Base Class | Registration |
 | :--- | :--- | :--- |

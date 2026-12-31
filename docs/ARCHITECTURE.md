@@ -2,13 +2,13 @@
 
 ## Harness Construction and Execution
 
-OptHarness separates harness design, validation, packaging, and execution into distinct stages: **Composer → YAML → Builder → Standalone SDK → Runtime**. Composer generates a harness YAML specification from a task description, and Builder validates that configuration against the registry and packages the selected implementations into a standalone SDK wheel. Creating an SDK instance does not assemble or execute the harness; the runtime starts only when the caller invokes `Harness.run()`.
+OPTHarness separates harness design, validation, packaging, and execution into distinct stages: **Composer → YAML → Builder → Standalone SDK → Runtime**. Composer generates a harness YAML specification from a task description, and Builder validates that configuration against the registry and packages the selected implementations into a standalone SDK wheel. Creating an SDK instance does not assemble or execute the harness; the runtime starts only when the caller invokes `Harness.run()`.
 
 - [`src/optharness/registry/`](../src/optharness/registry/) stores the mechanism registry (`registry.json`) and Python query helpers.
 - [`src/optharness/components/`](../src/optharness/components/) organizes reusable mechanism implementations across nine dimensions: `execution`, `planning`, `memory`, `context`, `tools`, `skills`, `verification`, `stopping`, and `multi_agent`.
 - [`src/optharness/composer/`](../src/optharness/composer/) selects mechanisms for a task using the registry and emits YAML.
 - [`src/optharness/builder/`](../src/optharness/builder/) loads YAML, validates mechanism IDs, dependencies, and conflicts against the registry, and produces a build plan. YAML serves as the clean handoff contract between Composer and Builder.
-- [`src/optharness/exporter/`](../src/optharness/exporter/) builds a fixed-configuration Python wheel from one validated YAML file. Each exported SDK uses an isolated Python package namespace containing only the runtime code, registry slice, and components required by that configuration. Callers of an exported wheel do not need to install OptHarness or supply YAML at runtime.
+- [`src/optharness/exporter/`](../src/optharness/exporter/) builds a fixed-configuration Python wheel from one validated YAML file. Each exported SDK uses an isolated Python package namespace containing only the runtime code, registry slice, and components required by that configuration. Callers of an exported wheel do not need to install OPTHarness or supply YAML at runtime.
 - [`src/optharness/runtime/`](../src/optharness/runtime/) executes both the in-process Python general runtime and the repository-task runtime (which uses local Node.js and Docker with an ephemeral container workspace). The in-repo developer SDK ([`src/optharness/sdk.py`](../src/optharness/sdk.py)) retains a direct YAML loading entrypoint.
 
 ### Repository Layout Conventions

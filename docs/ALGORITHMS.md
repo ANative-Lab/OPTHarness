@@ -1,6 +1,6 @@
 # Optimization Algorithms
 
-OptHarness provides five resource-level Recursive Self-Improvement (RSI) adapters implemented under [src/optharness/algorithms/catalog.py](../src/optharness/algorithms/catalog.py).
+OPTHarness provides five resource-level Recursive Self-Improvement (RSI) adapters implemented under [src/optharness/algorithms/catalog.py](../src/optharness/algorithms/catalog.py).
 
 ## Overview
 

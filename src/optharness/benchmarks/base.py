@@ -70,7 +70,7 @@ class Benchmark(ABC):
         return self.summarize(rows)
     def manifest(self):
         return {"name": self.name, "description": self.description, "metric": self.metric,
-                "source": self.source_url or "OptHarness bundled deterministic educational fixture", "version":self.version,
+                "source": self.source_url or "OPTHarness bundled deterministic educational fixture", "version":self.version,
                 "license": "CC BY-SA-compatible fixture", "data_mode":"fixture"}
 
 def normalize(text: str) -> str:

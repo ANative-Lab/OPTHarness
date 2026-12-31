@@ -37,7 +37,7 @@ git diff --check
 
 - [ ] Changes follow [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - [ ] All documentation, comments, and PR text are in **English** (no Chinese docs).
-- [ ] Project naming consistently uses `OptHarness` (`optharness` package/CLI, `OPTHARNESS_*` env vars).
+- [ ] Project naming consistently uses `OPTHarness` (`optharness` package/CLI, `OPTHARNESS_*` env vars).
 - [ ] No secrets, `.env` files, private relay URLs, or generated `runs/` / `data/` / `dist/` artifacts are included.
 - [ ] File permissions are `0644` for regular files (only executable scripts with a shebang use `0755`).
 - [ ] Relevant docs (`README.md`, `docs/`, `.env.example`, `CHANGELOG.md`) are updated if behavior or configuration changed.

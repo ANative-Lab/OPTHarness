@@ -11,7 +11,7 @@ from optharness.models import OpenAICompatibleClient
 from optharness.storage import Storage
 
 def parser():
- p=argparse.ArgumentParser(prog="optharness",description="OptHarness modular harness and RSI evaluation platform"); sub=p.add_subparsers(dest="command")
+ p=argparse.ArgumentParser(prog="optharness",description="OPTHarness modular harness and RSI evaluation platform"); sub=p.add_subparsers(dest="command")
  sub.add_parser("algorithms").add_argument("action",choices=["list"])
  b=sub.add_parser("benchmarks"); b.add_argument("action",choices=["list","fetch"]); b.add_argument("name",nargs="?"); b.add_argument("--max-rows",type=int,default=None); b.add_argument("--split",default=None)
  sub.add_parser("models").add_argument("action",choices=["check"])
