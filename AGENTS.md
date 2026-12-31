@@ -1,10 +1,10 @@
-# AGENTS.md — OptHarness Engineering & Open-Source Rules
+# AGENTS.md — OPTHarness Engineering & Open-Source Rules
 
-This file is the authoritative operating guide for both human contributors and Coding Agents working in the `OptHarness` repository.
+This file is the authoritative operating guide for both human contributors and Coding Agents working in the `OPTHarness` repository.
 
 ## 1. Project Identity & Baseline
 
-- **Project Name**: `OptHarness` (exact capitalization for repository docs, UI titles, and prose; Python package `optharness`, CLI `optharness`, environment variable prefix `OPTHARNESS_*`). Do **not** use alternate spellings (`OPTHarness`), legacy names (`OPTRSI`), or internal codenames (`FlashRSI`).
+- **Project Name**: `OPTHarness` (exact capitalization for repository docs, UI titles, and prose; Python package `optharness`, CLI `optharness`, environment variable prefix `OPTHARNESS_*`). Do **not** use alternate spellings, legacy names (`OPTRSI`), or internal codenames (`FlashRSI`).
 - **License**: `MIT` (see `LICENSE`). All new source files and assets must be compatible with MIT; any third-party code, icons, datasets, or papers must be attributed in `THIRD_PARTY_NOTICES.md` or relevant docs.
 - **Public-First Assumption**: Everything committed to this repository is public. Never commit secrets, internal URLs, private collaboration instructions, or machine-specific paths.
 - **Git History Policy**: Do not rewrite or force-push existing Git history unless explicitly requested by a maintainer. Focus on making the current tree and all future commits compliant.
@@ -62,7 +62,7 @@ This file is the authoritative operating guide for both human contributors and C
   - Any feature executing shell commands, Docker containers, or external agents (WorkBuddy, Claude Code, Pi, repository runtime) must clearly document trust boundaries and never run destructive host commands by default.
 - **Documentation**:
   - **English Only**: All repository documentation (`README.md`, `docs/`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `.github/` templates, docstrings, and code comments) MUST be written in English. Do not write or commit Chinese documentation.
-  - Use `OptHarness` consistently (package/CLI `optharness`, env prefix `OPTHARNESS_*`).
+  - Use `OPTHarness` consistently (package/CLI `optharness`, env prefix `OPTHARNESS_*`).
   - Provide runnable commands verified against the current codebase.
   - Cite upstream papers for implemented algorithms (GEPA, SkillOpt, ReasoningBank, OPRO, EvoPrompt) and explicitly note any engineering differences from official implementations.
 

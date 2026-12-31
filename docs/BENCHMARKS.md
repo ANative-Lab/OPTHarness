@@ -1,6 +1,6 @@
 # Benchmarks
 
-OptHarness ships with bundled deterministic fixtures for offline engineering smoke checks and supports public labeled datasets cached under `data/`.
+OPTHarness ships with bundled deterministic fixtures for offline engineering smoke checks and supports public labeled datasets cached under `data/`.
 
 ## Core QA and Math Benchmarks
 
@@ -17,7 +17,7 @@ Dataset source, version, split, total pool size, and evaluated sample counts are
 
 ## Extended Benchmarks (MuSiQue-Ans & MATH)
 
-OptHarness also includes **MuSiQue-Ans** (answer F1 / EM over supplied public paragraphs) and the seven-subject **MATH** benchmark (symbolic equivalence via `math-verify==0.9.0`).
+OPTHarness also includes **MuSiQue-Ans** (answer F1 / EM over supplied public paragraphs) and the seven-subject **MATH** benchmark (symbolic equivalence via `math-verify==0.9.0`).
 
 Prepare these datasets locally with:
 

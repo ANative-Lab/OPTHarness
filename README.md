@@ -1,20 +1,20 @@
 <div align="center">
-  <h1><img src="docs/optharness-planet.png" width="72" alt="OptHarness" valign="middle">&nbsp; OptHarness</h1>
+  <h1><img src="docs/optharness-planet.png" width="72" alt="OPTHarness" valign="middle">&nbsp; OPTHarness</h1>
   <h2>Building, Evaluating, and Improving Your Harness</h2>
   <h3>One Task, One Harness</h3>
   <p>
-    <a href="https://github.com/ANative-Lab/OptHarness">GitHub</a> ·
+    <a href="https://github.com/ANative-Lab/OPTHarness">GitHub</a> ·
     <a href="docs/ARCHITECTURE.md">Architecture</a> ·
     <a href="docs/SDK.md">SDK Reference</a> ·
     <a href="examples/">Examples</a>
   </p>
 </div>
 
-## What is OptHarness
+## What is OPTHarness
 
-**OptHarness is a modular framework for building, running, and improving task-specific LLM harnesses.**
+**OPTHarness is a modular framework for building, running, and improving task-specific LLM harnesses.**
 
-A harness determines how a model approaches a task, including when to plan, which tools to call, what information to retain, and how to verify results. OptHarness organizes these behaviors into configurable components. Composer generates YAML from a task description, and Builder validates the configuration before it is exported as an installable Python wheel. Benchmark results and execution traces can guide further optimization.
+A harness determines how a model approaches a task, including when to plan, which tools to call, what information to retain, and how to verify results. OPTHarness organizes these behaviors into configurable components. Composer generates YAML from a task description, and Builder validates the configuration before it is exported as an installable Python wheel. Benchmark results and execution traces can guide further optimization.
 
 ### ✨ Key Features
 
@@ -25,17 +25,17 @@ A harness determines how a model approaches a task, including when to plan, whic
 - 🔁 **Recursive Self-Improvement**. [![Contributions welcome](docs/contributions-welcome.svg)](#contributing) Optimize prompts, skill instructions, or reasoning memory with GEPA, OPRO, EvoPrompt, SkillOpt, and ReasoningBank. We welcome new optimization algorithms and reproducible comparisons from the community.
 - ⚙️ **Model Configuration**. Configure Composer and target models separately through an OpenAI-compatible Chat Completions endpoint.
 
-### 🚀 What can you do with OptHarness?
+### 🚀 What can you do with OPTHarness?
 
 - **Build a harness for your task.** Let Composer select components from a task description, or configure them yourself in YAML. A math harness might call the model once. A [coding harness](#coding-example) can coordinate bug reproduction, file edits, and regression tests.
-- **Share a working harness.** Export it as a [Python wheel](#use-an-existing-wheel) so another project can install it and call `Harness.run()` without cloning OptHarness.
+- **Share a working harness.** Export it as a [Python wheel](#use-an-existing-wheel) so another project can install it and call `Harness.run()` without cloning OPTHarness.
 - **Compare harnesses.** Keep the model and [benchmark](docs/BENCHMARKS.md) fixed, then change one harness component at a time to measure its effect on the score.
 - **Improve a harness across runs.** Use [recursive self-improvement (RSI)](#recursive-self-improvement-rsi) to refine prompts, skill instructions, or reasoning memory, then compare the revised harness with the original.
 
 <details open>
 <summary>How Composer, the runtime, and the optimizers work together</summary>
 
-![OptHarness builds a harness from components and uses benchmark results and execution traces to guide optimization.](docs/optharness-architecture.png)
+![OPTHarness builds a harness from components and uses benchmark results and execution traces to guide optimization.](docs/optharness-architecture.png)
 
 </details>
 
@@ -270,7 +270,7 @@ The Builder checks these constraints before export. At runtime, `implementation`
 
 ## Evolution Algorithms
 
-OptHarness currently includes five resource-level evolution strategies. They share a fixed executor and select revisions on the development split, while keeping test data out of the optimizer.
+OPTHarness currently includes five resource-level evolution strategies. They share a fixed executor and select revisions on the development split, while keeping test data out of the optimizer.
 
 | Method | Evolves | Strategy | Selection and cost | Community contribution |
 | --- | --- | --- | --- | --- |
@@ -280,7 +280,7 @@ OptHarness currently includes five resource-level evolution strategies. They sha
 | SkillOpt | Skill instructions | Reflection-guided skill editing with strict Dev-improvement selection. | Medium. Reflection and candidate evaluation calls. | New skill adapters and task-specific templates. |
 | ReasoningBank | Reasoning memory | Extracts Train lessons and retrieves them with frozen BM25 memory at test time. | Medium. Offline memory construction and retrieval. | New memory extraction and retrieval strategies. |
 
-These are OptHarness adaptations with explicit resource scopes. See [the algorithm notes](docs/ALGORITHMS.md) for version details and limitations.
+These are OPTHarness adaptations with explicit resource scopes. See [the algorithm notes](docs/ALGORITHMS.md) for version details and limitations.
 
 ## Use an existing wheel
 
@@ -296,7 +296,7 @@ Each [example folder](examples/) pairs one YAML file with its wheel. The folder 
 
 These examples repackage archived wheels under new names. The Pi and Codex YAML files reflect their embedded settings. Install the matching wheel and explicitly set a trusted `OPTHARNESS_BASE_URL`. The wheels include a legacy endpoint, and some settings are incompatible with the current CLI.
 
-If someone sends you an exported wheel, you can use it in your own Python application without cloning OptHarness or installing the CLI. The wheel includes the resolved configuration, selected mechanisms, registry entries, runtime, and model client. You can leave the original YAML and Git history on the build machine.
+If someone sends you an exported wheel, you can use it in your own Python application without cloning OPTHarness or installing the CLI. The wheel includes the resolved configuration, selected mechanisms, registry entries, runtime, and model client. You can leave the original YAML and Git history on the build machine.
 
 From the repository root, install [Harness1](examples/Harness1/Harness1-1.0.0-py3-none-any.whl) with Python 3.10 or later.
 
@@ -413,16 +413,16 @@ Review the patch before applying it to a matching checkout.
 
 ## Results snapshot
 
-Page 10 compares four benchmarks. OptHarness scores highest on LAB, WorkBuddy Office, and WorkBuddy Web, while trailing Claude Code by 0.44 points on JobBench Main.
+Page 10 compares four benchmarks. OPTHarness scores highest on LAB, WorkBuddy Office, and WorkBuddy Web, while trailing Claude Code by 0.44 points on JobBench Main.
 
-| Benchmark | OptHarness | Claude Code | Codex | Pi |
+| Benchmark | OPTHarness | Claude Code | Codex | Pi |
 | --- | ---: | ---: | ---: | ---: |
 | JobBench Main | 31.893 | 32.331 | 29.120 | 30.120 |
 | LAB | **84.610** | 62.700 | 71.570 | 72.880 |
 | WorkBuddy Office | **83.670** | 79.360 | 82.210 | 81.020 |
 | WorkBuddy Web | **79.860** | 60.700 | 63.910 | 75.860 |
 
-<sub>Source: OptHarness Benchmarks Updated, page 10, December 2026. Scores are transcribed from the chart in the supplied deck.</sub>
+<sub>Source: OPTHarness Benchmarks Updated, page 10, December 2026. Scores are transcribed from the chart in the supplied deck.</sub>
 
 <a id="quickstart"></a>
 
@@ -432,7 +432,7 @@ Page 10 compares four benchmarks. OptHarness scores highest on LAB, WorkBuddy Of
 Start with [scripts/run_math.py](scripts/run_math.py) to call an installed wheel, [the WorkBuddy integration](src/optharness/benchmarks/workbuddy/) to see how coding tasks run, or [src/optharness/cli/main.py](src/optharness/cli/main.py) to trace the `compose` and `export` commands.
 
 ```text
-OptHarness/
+OPTHarness/
 ├── configs/                  Experiment configurations
 │   └── experiments/          Benchmark, model, budget, and optimization settings
 ├── docs/                     Architecture, SDK, API, and evaluation guides

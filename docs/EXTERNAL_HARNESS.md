@@ -1,8 +1,8 @@
 # External Harness Comparison Adapters
 
-External harness runs enter through [`scripts/run_external_harness.py`](../scripts/run_external_harness.py), with adapter implementations under [`src/optharness/out_harness/`](../src/optharness/out_harness/). The default external adapter is **Claude Code**, using the official Python Claude Agent SDK. Claude Code manages its own execution loop, tool invocations, and stopping criteria without going through OptHarness's internal `HarnessEngine` or Composer.
+External harness runs enter through [`scripts/run_external_harness.py`](../scripts/run_external_harness.py), with adapter implementations under [`src/optharness/out_harness/`](../src/optharness/out_harness/). The default external adapter is **Claude Code**, using the official Python Claude Agent SDK. Claude Code manages its own execution loop, tool invocations, and stopping criteria without going through OPTHarness's internal `HarnessEngine` or Composer.
 
-Benchmark loading and scoring, RSI optimization, Worker calls, model client routing, budget accounting, and checkpoint recovery reuse OptHarness's existing infrastructure. Target model, base URL, API key, `temperature`, `max_tokens`, and `thinking` follow the standard experiment config and `.env` precedence rules—no separate Claude subscription or Anthropic key is required when routing through an OpenAI-compatible endpoint.
+Benchmark loading and scoring, RSI optimization, Worker calls, model client routing, budget accounting, and checkpoint recovery reuse OPTHarness's existing infrastructure. Target model, base URL, API key, `temperature`, `max_tokens`, and `thinking` follow the standard experiment config and `.env` precedence rules—no separate Claude subscription or Anthropic key is required when routing through an OpenAI-compatible endpoint.
 
 ## Installation & Usage
 
@@ -37,9 +37,9 @@ out_harness_options:
 
 These values are the defaults. `max_runtime` shares `DEFAULT_MAX_RUNTIME` (`1200` seconds) with the internal harness runtime; explicit config values take precedence and are persisted in checkpoints. `max_turns` bounds SDK turns and bridged model requests per task, while `max_runtime` enforces a wall-clock timeout. Project-level request, token, cost, and retry budgets continue to apply.
 
-The primary Claude Code session has access to two OptHarness skill-reading tools and may delegate isolated reasoning or verification to the `benchmark-helper` subagent via `Agent`. The subagent inherits the active model and skill tools, and its requests count toward the same task budget.
+The primary Claude Code session has access to two OPTHarness skill-reading tools and may delegate isolated reasoning or verification to the `benchmark-helper` subagent via `Agent`. The subagent inherits the active model and skill tools, and its requests count toward the same task budget.
 
-Existing configs may leave `allowed_tools` empty or explicitly list the two OptHarness skill tool names. Configuring any unsupported tool name fails fast before startup. Native auto-memory is disabled.
+Existing configs may leave `allowed_tools` empty or explicitly list the two OPTHarness skill tool names. Configuring any unsupported tool name fails fast before startup. Native auto-memory is disabled.
 
 ## Project Skills & Tools
 
@@ -54,13 +54,13 @@ Both tools read strictly from the task's temporary directory. The tool scope and
 
 ## Protocol Bridge
 
-[`src/optharness/out_harness/bridge.py`](../src/optharness/out_harness/bridge.py) starts a per-task localhost HTTP bridge authenticated with an ephemeral token. It translates Claude Code's Anthropic Messages requests into OpenAI Chat Completions requests for OptHarness's model client, then converts responses back into the format expected by the SDK. The bridge does not run tools or control the execution loop.
+[`src/optharness/out_harness/bridge.py`](../src/optharness/out_harness/bridge.py) starts a per-task localhost HTTP bridge authenticated with an ephemeral token. It translates Claude Code's Anthropic Messages requests into OpenAI Chat Completions requests for OPTHarness's model client, then converts responses back into the format expected by the SDK. The bridge does not run tools or control the execution loop.
 
-By contract, `output_config.effort` injected automatically by the SDK is ignored and never overrides OptHarness model parameters. Model name, temperature, and output token caps from the SDK request likewise do not override experiment config.
+By contract, `output_config.effort` injected automatically by the SDK is ignored and never overrides OPTHarness model parameters. Model name, temperature, and output token caps from the SDK request likewise do not override experiment config.
 
-Supported features include text, tool definitions, parallel tool calls, and tool results. Upstream responses are fetched completely via OptHarness's client and then converted into the SSE events expected by the SDK (not forwarded token-by-token). Images, SDK extended thinking, server-side tools, and structured output schemas are currently unsupported and raise explicit errors.
+Supported features include text, tool definitions, parallel tool calls, and tool results. Upstream responses are fetched completely via OPTHarness's client and then converted into the SSE events expected by the SDK (not forwarded token-by-token). Images, SDK extended thinking, server-side tools, and structured output schemas are currently unsupported and raise explicit errors.
 
-Usage and cost accounting rely strictly on OptHarness's model client requests and configured pricing rather than SDK-estimated Claude costs. Experiment identity includes external harness name, version, and options to prevent cache mixing with internal harnesses.
+Usage and cost accounting rely strictly on OPTHarness's model client requests and configured pricing rather than SDK-estimated Claude costs. Experiment identity includes external harness name, version, and options to prevent cache mixing with internal harnesses.
 
 ## Extension Contracts
 
@@ -76,7 +76,7 @@ npm install --prefix src/optharness/out_harness/pi_sdk
 python scripts/run_external_harness.py --config configs/experiments/pilot_reference_searchqa.json --harness pi
 ```
 
-Pi manages its own session, loop, and built-in tools. Project skills are copied into each task's temporary `.pi/skills/` directory, and `get_skill_info` / `get_skill` invoke OptHarness's Python implementations (`delegate_subagent` is not part of the Pi integration). All model requests pass through the local bridge to OptHarness's model client, reusing Worker, dataset, algorithm, and checkpoint infrastructure.
+Pi manages its own session, loop, and built-in tools. Project skills are copied into each task's temporary `.pi/skills/` directory, and `get_skill_info` / `get_skill` invoke OPTHarness's Python implementations (`delegate_subagent` is not part of the Pi integration). All model requests pass through the local bridge to OPTHarness's model client, reusing Worker, dataset, algorithm, and checkpoint infrastructure.
 
 Pi honors `max_turns` (default `100`) and `max_runtime` (default `1200` seconds) from `out_harness_options`. The SDK context window metadata is set to `128000` tokens while output caps follow experiment config. Use a separate `--run-id` when switching harnesses.
 
@@ -92,4 +92,4 @@ python -m pytest -q tests/test_pi_harness.py
 python -m pytest -q tests/test_external_harnesses.py
 ```
 
-When the optional SDK is installed, integration tests verify against a local mock HTTP server that only the two OptHarness skill-reading tools are exposed and that tool outputs flow into subsequent model turns (without calling paid APIs; tests skip cleanly when the SDK extra is not installed). Remaining tests cover all five algorithms, Worker calls, budget accounting, protocol translation, cache identity, interruption recovery, and skill asset copying.
+When the optional SDK is installed, integration tests verify against a local mock HTTP server that only the two OPTHarness skill-reading tools are exposed and that tool outputs flow into subsequent model turns (without calling paid APIs; tests skip cleanly when the SDK extra is not installed). Remaining tests cover all five algorithms, Worker calls, budget accounting, protocol translation, cache identity, interruption recovery, and skill asset copying.

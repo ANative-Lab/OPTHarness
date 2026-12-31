@@ -32,7 +32,7 @@ def read_range(url, start=None, end=None):
     request_url = url + ('&' if '?' in url else '?') + 'optharness_range=' + value.replace('=', '').replace('-', '_')
     for attempt in range(5):
         try:
-            request = urllib.request.Request(request_url, headers={'Range': value, 'User-Agent': 'OptHarness/native-data'})
+            request = urllib.request.Request(request_url, headers={'Range': value, 'User-Agent': 'OPTHarness/native-data'})
             with urllib.request.urlopen(request, timeout=90) as response:
                 if response.status != 206:
                     raise RuntimeError('Dataset server must support HTTP Range')

@@ -1,6 +1,6 @@
-# OptHarness Open-Source Specification & Execution Playbook
+# OPTHarness Open-Source Specification & Execution Playbook
 
-This document is the engineering standard and execution playbook for the **OptHarness team** and **Coding Agents**. It defines:
+This document is the engineering standard and execution playbook for the **OPTHarness team** and **Coding Agents**. It defines:
 1. **Standing open-source engineering standards** that all future commits and PRs must follow.
 2. **Self-contained task cards (`OS-01` – `OS-08`)** ready to be assigned to engineers or Coding Agents to bring the repository to full public open-source readiness.
 
@@ -10,7 +10,7 @@ This document is the engineering standard and execution playbook for the **OptHa
 
 | Decision | Value | Notes |
 | :--- | :--- | :--- |
-| Project Name | `OptHarness` | Official display name across docs, UI titles, and prose. Python package & CLI: `optharness`; env prefix: `OPTHARNESS_*`. Standardize alternate spellings (`OPTHarness`) and remove legacy names (`OPTRSI`). |
+| Project Name | `OPTHarness` | Official display name across docs, UI titles, and prose. Python package & CLI: `optharness`; env prefix: `OPTHARNESS_*`. Standardize alternate spellings and remove legacy names (`OPTRSI`). |
 | License | `MIT` | Standard `LICENSE` at repo root and `license = {text = "MIT"}` in `pyproject.toml`. |
 | Documentation Language | **English Only** | All docs (`README.md`, `docs/`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `.github/` templates, comments, and docstrings) must be written in English. No Chinese documentation. |
 | Git History | Keep as-is | Do not rewrite or force-push existing Git history; ensure the current tree and all future commits comply. |
@@ -21,7 +21,7 @@ This document is the engineering standard and execution playbook for the **OptHa
 ## 2. Standing Open-Source Engineering Standards
 
 ### 2.1 Branding & Language
-- Use **`OptHarness`** consistently across all documentation titles, UI headers, badges, and prose (`optharness` for Python package/CLI, `OPTHARNESS_*` for env vars).
+- Use **`OPTHarness`** consistently across all documentation titles, UI headers, badges, and prose (`optharness` for Python package/CLI, `OPTHARNESS_*` for env vars).
 - Write all documentation, templates, commit messages, PR descriptions, and code comments in **English**.
 - Remove internal-only artifacts and phrasing:
   - Private repository / invitation-only setup instructions.
@@ -29,7 +29,7 @@ This document is the engineering standard and execution playbook for the **OptHa
   - Dead documentation links pointing to non-existent files (e.g., `docs/PILOT_RESULT_AUDIT.md`, `docs/FULL_MATRIX_PROGRESS.md` in `docs/LIMITATIONS.md`).
 
 ### 2.2 Licensing, Metadata & Third-Party Attribution
-- Maintain a root `LICENSE` file (MIT, copyright `ANative-Lab` / `OptHarness Contributors`).
+- Maintain a root `LICENSE` file (MIT, copyright `ANative-Lab` / `OPTHarness Contributors`).
 - Populate standard PyPI metadata in `pyproject.toml`: `description`, `readme`, `license`, `authors`, `keywords`, `classifiers`, and `[project.urls]` (`Homepage`, `Repository`, `Issues`).
 - Maintain `THIRD_PARTY_NOTICES.md` covering:
   1. **Web model icons (`web/assets/model-icons/`)**: Verify license/trademark compliance for every SVG; replace any unverified vendor logo with an MIT/CC0-compatible icon set or clean text badges.
@@ -71,7 +71,7 @@ This document is the engineering standard and execution playbook for the **OptHa
 ### 2.6 Documentation & Community Standards
 - **English-only docs** across the entire repository.
 - **Standard `README.md` structure**:
-  1. Concise project overview (`OptHarness`) + badges (MIT License, Python 3.10+, CI status).
+  1. Concise project overview (`OPTHarness`) + badges (MIT License, Python 3.10+, CI status).
   2. Key capabilities (Composer, Builder, Exporter, Runtime, RSI evaluation), architecture diagram, and visuals.
   3. **3-minute zero-key Quickstart** (install → offline SDK/fixture smoke run → launch web UI).
   4. Configuring real LLM providers and preparing public benchmarks.
@@ -100,7 +100,7 @@ This document is the engineering standard and execution playbook for the **OptHa
 ```text
 Batch 1 — P0 (can run in parallel immediately):
   ├── OS-01  MIT LICENSE, pyproject.toml metadata, THIRD_PARTY_NOTICES, 0644 permission fix
-  ├── OS-02  Standardize branding to OptHarness & convert all docs/*.md to English
+  ├── OS-02  Standardize branding to OPTHarness & convert all docs/*.md to English
   ├── OS-03  Remove aokapi.com hardcoding & decouple model provider configuration
   └── OS-04  Restore clean-clone public benchmark data preparation scripts
 
@@ -133,12 +133,12 @@ Batch 3 — P2 (post-public release):
 
 ---
 
-### `OS-02` [P0] — Standardize Branding to `OptHarness` & Convert All Docs to English
-- **Goal**: Enforce exact **`OptHarness`** branding, eliminate internal codenames and dead doc links, and ensure all repository documentation is English-only.
+### `OS-02` [P0] — Standardize Branding to `OPTHarness` & Convert All Docs to English
+- **Goal**: Enforce exact **`OPTHarness`** branding, eliminate internal codenames and dead doc links, and ensure all repository documentation is English-only.
 - **Scope**:
   - `README.md`, `README.zh-CN.md` (remove or confirm policy with maintainers), `docs/ALGORITHMS.md`, `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/BENCHMARKS.md`, `docs/EXTERNAL_HARNESS.md`, `docs/LIMITATIONS.md`, `docs/SDK.md`, comments/strings in `scripts/`, `src/optharness/`, and `web/`
 - **Requirements**:
-  1. Standardize display branding from `OPTHarness` / `OPTRSI` to **`OptHarness`** across docs, CLI descriptions, and web UI headers (keep package/CLI `optharness` and env prefix `OPTHARNESS_*`).
+  1. Standardize display branding to **`OPTHarness`** across docs, CLI descriptions, and web UI headers (keep package/CLI `optharness` and env prefix `OPTHARNESS_*`).
   2. Translate all `docs/*.md` files (`ALGORITHMS.md`, `API.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `EXTERNAL_HARNESS.md`, `LIMITATIONS.md`, `SDK.md`) into clear, accurate English.
   3. Remove internal codenames (`FlashRSI`, `reference project`) and dead links (`docs/PILOT_RESULT_AUDIT.md`, `docs/FULL_MATRIX_PROGRESS.md`).
   4. Rewrite `docs/LIMITATIONS.md` as an external-facing engineering & evaluation scope document in English.
@@ -192,7 +192,7 @@ Batch 3 — P2 (post-public release):
 - **Scope**:
   - `README.md`, `docs/EXTENDING.md` (new)
 - **Requirements**:
-  1. Polish `README.md` with consistent `OptHarness` branding, MIT/Python/CI badges, verified zero-key Quickstart (SDK + offline fixture CLI + Web UI), provider setup, data prep links, citations, and MIT license section.
+  1. Polish `README.md` with consistent `OPTHarness` branding, MIT/Python/CI badges, verified zero-key Quickstart (SDK + offline fixture CLI + Web UI), provider setup, data prep links, citations, and MIT license section.
   2. Create `docs/EXTENDING.md` (in English) with minimal runnable examples for adding:
      - a Harness Component (`src/optharness/components/` + `src/optharness/registry/registry.json`),
      - an `RSIAlgorithm` (`src/optharness/algorithms/base.py`),
@@ -238,7 +238,7 @@ Batch 3 — P2 (post-public release):
 ---
 
 ### `OS-08` [P2] — Packaging, Docker & Reproducible Public Benchmark Report
-- **Goal**: Make OptHarness effortless to install, containerize, and evaluate after public release.
+- **Goal**: Make OPTHarness effortless to install, containerize, and evaluate after public release.
 - **Scope**:
   - Add: `Dockerfile`, `.dockerignore`, `.github/workflows/release.yml`, `docs/BENCHMARK_RESULTS.md` (optional)
 - **Requirements**:
@@ -260,7 +260,7 @@ Please read AGENTS.md, CONTRIBUTING.md, and docs/OPENSOURCE_SPEC.md first, then 
 
 Requirements:
 1. Work on a dedicated branch (<type>/<short-topic>) and keep changes strictly within the scope of [OS-XX].
-2. Follow all guardrails in AGENTS.md (MIT license, OptHarness branding, English-only documentation, 0644 file permissions, no secrets or hardcoded relay URLs).
+2. Follow all guardrails in AGENTS.md (MIT license, OPTHarness branding, English-only documentation, 0644 file permissions, no secrets or hardcoded relay URLs).
 3. Run all verification commands listed in the task card's Definition of Done and AGENTS.md Section 6.
 4. Report the modified files, verification commands run, and exact results.
 ```

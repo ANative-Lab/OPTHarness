@@ -1,4 +1,4 @@
-"""External execution contract; shared evaluation remains owned by OptHarness."""
+"""External execution contract; shared evaluation remains owned by OPTHarness."""
 from abc import ABC, abstractmethod
 from optharness.agents import AgentRuntime
 

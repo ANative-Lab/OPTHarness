@@ -1,4 +1,4 @@
-"""Claude Code owns execution; every model call goes through OptHarness's client."""
+"""Claude Code owns execution; every model call goes through OPTHarness's client."""
 import asyncio
 import json
 from pathlib import Path
@@ -58,7 +58,7 @@ class ClaudeCodeAgent(ExternalHarnessAgent):
             raise ValueError('allowed_tools must be a list of tool names')
         unsupported = set(tools) - set(ALLOWED_TOOLS)
         if unsupported:
-            raise ValueError(f'Only OptHarness Skill tools are allowed: unsupported tools {sorted(unsupported)}')
+            raise ValueError(f'Only OPTHarness Skill tools are allowed: unsupported tools {sorted(unsupported)}')
         return normalized
 
     def prompt(self, sample):
@@ -80,7 +80,7 @@ class ClaudeCodeAgent(ExternalHarnessAgent):
         server, skills = prepare_resources(api, directory)
         system_prompt = (
             f'{self.snapshot.system_prompt}\n\n'
-            f'Available OptHarness skills:\n{json.dumps(skills, ensure_ascii=False)}\n'
+            f'Available OPTHarness skills:\n{json.dumps(skills, ensure_ascii=False)}\n'
             'Use mcp__optharness_skills__get_skill with the Skill id to read its instructions when relevant.\n'
             f'Use Agent with subagent_type="{BENCHMARK_SUBAGENT}" to delegate independent reasoning or '
             'verification when useful. Give it the relevant problem context and use its findings in your final answer.'
