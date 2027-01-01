@@ -38,6 +38,7 @@ def test_workbuddy_filters_direct_and_retries_invalid_choice():
 
 @pytest.mark.parametrize("change", [
     dict(signals=["difficulty: hard"]), dict(preset_signal=True), dict(preset_signal=0),
+    dict(preset=" Light "), dict(preset="li ght"), dict(preset="  "),
     dict(overrides={"planning": {"value": "missing", "signal": 1}}),
     dict(overrides={"planning": {"value": "plan", "signal": 3}}),
     dict(preset="delegated", overrides={"loop": {"value": "direct", "signal": 1}}),

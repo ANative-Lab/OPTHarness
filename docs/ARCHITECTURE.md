@@ -35,6 +35,11 @@ In round 1, the three specialist roles submit isolated proposals. In round 2, ea
 
 Use `optharness compose --show-discussion` to inspect the proposals and critiques. In experiment configs, select the strategy via `composer_strategy` (resumed runs preserve their original strategy). Hand-written YAMLs, exported wheels, and external harnesses bypass Composer entirely. Note that Composer discussion is independent of the runtime `multi_agent` component setting.
 
+For general tasks, `preset-v1` and `discussion-v1` trim surrounding whitespace
+from a returned preset name before checking the available presets. The saved
+decision uses the canonical name. Matching remains case-sensitive, and
+mechanism IDs and signal references retain their existing validation rules.
+
 ## Experiment Platform
 
 - [`src/optharness/algorithms/`](../src/optharness/algorithms/) implements RSI optimization adapters.
