@@ -1,5 +1,6 @@
 import json
 import threading
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from optharness.models import ModelError, OpenAICompatibleClient, Usage
@@ -53,6 +54,63 @@ def test_optimizer_retries_only_failed_task_and_does_not_score_failure(tmp_path)
     assert result['score']==1 and len(calls)==3
     assert len(agent.trajectory)==2 and all(not row['error'] for row in agent.trajectory)
     assert any(e['kind']=='optimizer_recovery' for e in db.get('run')['events'])
+
+
+def test_resume_after_failed_prediction_preserves_attempt_accounting(tmp_path):
+    path = tmp_path / "attempts.db"
+    benchmark = get_benchmark("searchqa")
+    samples = [Sample("a", "France?", "Paris"), Sample("b", "Mars?", "Mars")]
+    calls = []
+
+    class Target:
+        def complete(self, messages):
+            sample = next(s for s in samples if s.question in messages[0]["content"])
+            calls.append(sample.id)
+            if calls == ["a", "b"]:
+                raise ModelError("temporary", "server", usage=Usage(requests=1))
+            return sample.answer, Usage(requests=1)
+
+    def new_agent(db):
+        return CheckpointAgent(Target(), AgentSnapshot("Answer", "", 0), db, "run")
+
+    def interrupt_on_failure(row):
+        # CheckpointAgent persists the row and progress event before this callback.
+        if row["error"]:
+            raise InterruptedError("before retry")
+
+    with closing(Storage(path)) as db:
+        db.create("run", {})
+        agent = new_agent(db)
+        agent.on_prediction = interrupt_on_failure
+        with pytest.raises(InterruptedError, match="before retry"):
+            agent.evaluate(benchmark, samples)
+        assert calls == ["a", "b"]
+
+    with closing(Storage(path)) as db:
+        resumed = new_agent(db)
+        result = resumed.evaluate(benchmark, samples)
+        assert calls == ["a", "b", "b"]
+        assert result["score"] == 1
+        assert [row["sample_id"] for row in result["rows"]] == ["a", "b"]
+        assert all(not row["error"] for row in result["rows"])
+
+    with closing(Storage(path)) as db:
+        replay = new_agent(db).evaluate(benchmark, samples)
+        assert replay["rows"] == result["rows"]
+        assert calls == ["a", "b", "b"]
+        run = db.get("run")
+        attempts = [
+            json.loads(event["payload"])
+            for event in run["events"]
+            if event["kind"] == "progress"
+        ]
+        assert [(row["sample_id"], row["requests"]) for row in attempts] == [
+            ("a", 1),
+            ("b", 1),
+            ("b", 1),
+        ]
+        assert "temporary" in attempts[1]["error"]
+        assert run["usage_summary"]["requests"] == 3
 
 
 @pytest.mark.parametrize('body,expected_calls,should_succeed',[
