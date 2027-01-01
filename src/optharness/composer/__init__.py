@@ -54,8 +54,12 @@ def _resolve(choice, presets):
     }:
         raise ValueError("Expected a preset selection object with no extra fields")
     name = choice.get("preset")
+    if isinstance(name, str):
+        name = name.strip()
     if not isinstance(name, str) or name not in presets:
         raise ValueError(f"Choose a preset from {list(presets)}")
+    # Keep the recorded decision consistent with the resolved preset.
+    choice["preset"] = name
     signals = choice.get("signals")
     if not isinstance(signals, list) or not signals or any(
         not isinstance(s, str) or not s.strip() or
