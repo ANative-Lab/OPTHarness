@@ -1,7 +1,13 @@
 import importlib
+import json
+import subprocess
 import sys
+import textwrap
 import zipfile
 from pathlib import Path
+
+import jsonschema
+import yaml
 
 from optharness.exporter import export_sdk
 from optharness.runtime.assembly import FACTORIES
@@ -80,6 +86,76 @@ def test_each_yaml_exports_a_fixed_independent_sdk(tmp_path, monkeypatch):
     assert Harness.from_yaml(FIXTURES / "direct.yaml", model="local-heuristic").run(
         "Capital of France?"
     ).answer == "Paris"
+
+
+def test_installed_direct_wheel_matches_source_sdk(tmp_path):
+    task = "12 multiplied by 3"
+    fixture = FIXTURES / "direct.yaml"
+    source = Harness.from_yaml(fixture, model="local-heuristic").run(task)
+    assert source.error is None
+    assert source.answer == "36"
+
+    wheel = export_sdk(fixture, name="standalone_direct", output=tmp_path / "build")
+    target = tmp_path / "installed"
+    work = tmp_path / "work"
+    work.mkdir()
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "--isolated",
+            "install",
+            "--no-index",
+            "--no-deps",
+            "--no-cache-dir",
+            "--disable-pip-version-check",
+            "--target",
+            str(target),
+            str(wheel),
+        ],
+        cwd=work,
+        check=True,
+    )
+
+    # Ignore PYTHONPATH and editable installs. Load the two declared dependencies
+    # locally, then remove their search paths before importing the installed SDK.
+    probe = textwrap.dedent(
+        """
+        import importlib.util
+        import json
+        import sys
+        from pathlib import Path
+
+        target, task, *dependencies = sys.argv[1:]
+        paths = sys.path.copy()
+        sys.path.extend(dependencies)
+        import jsonschema
+        import yaml
+        sys.path[:] = [target, *paths]
+
+        assert importlib.util.find_spec("optharness") is None
+        import standalone_direct
+        package = Path(standalone_direct.__file__).resolve()
+        assert package.is_relative_to(Path(target).resolve())
+        result = standalone_direct.Harness(model="local-heuristic").run(task)
+        print(json.dumps(result.to_dict()))
+        """
+    )
+    dependencies = [
+        str(Path(module.__file__).parents[1]) for module in (jsonschema, yaml)
+    ]
+    installed = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", probe, str(target), task, *dependencies],
+        cwd=work,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    result = json.loads(installed.stdout)
+    assert result["error"] is None
+    assert result["answer"] == source.answer
+    assert result["termination_reason"] == source.termination_reason
 
 
 def test_repository_sdk_keeps_its_runtime_independent(tmp_path, monkeypatch):
