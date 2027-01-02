@@ -1,4 +1,7 @@
 {
+  "general_requires": {
+    "multi_agent": {"embedded_subagent": {"loop": ["react"]}}
+  },
   "general": {
     "loop": {
       "direct": {

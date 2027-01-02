@@ -1,8 +1,8 @@
 """Resolve a single YAML into a validated, portable execution plan."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from optharness.builder.manifest import load_harness
+from optharness.builder.manifest import read_manifest, validate_config
 from optharness.registry.mechanism_registry import MechanismRegistry
 from optharness.runtime.repository import RepositoryConfig
 
@@ -12,11 +12,19 @@ class BuildPlan:
     config: dict
     registry: dict
     repository: bool
+    defaults: tuple[str, ...] = ()
+    prerequisites: tuple[str, ...] = ()
+    implementations: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    schema: str = "optharness/build-plan-v1"
+    export_restrictions: tuple[str, ...] = ()
 
 
 def build_harness(path: str | Path) -> BuildPlan:
     registry = MechanismRegistry.with_builtins()
-    config = load_harness(Path(path), registry)
+    data = read_manifest(Path(path))
+    config = validate_config(data, registry)
+    resolved = asdict(config)
+    defaults = tuple(sorted(resolved.keys() - data.keys()))
     catalog = registry.catalog()
     choices = config.mechanisms
     if isinstance(config, RepositoryConfig):
@@ -37,7 +45,14 @@ def build_harness(path: str | Path) -> BuildPlan:
                 if axis == "execution" and value == "best_of_n":
                     ids.append("react")
                 repo["mechanisms"][axis] = {key: options[key] for key in ids}
-        return BuildPlan(asdict(config), {"general": {}, "repository": repo}, True)
+        bindings = {
+            axis: tuple(spec["implementation"] for spec in options.values())
+            for axis, options in repo["mechanisms"].items()
+        }
+        return BuildPlan(
+            resolved, {"general": {}, "repository": repo}, True, defaults,
+            ("model", "node>=22", "docker", "trusted-image-with-git-workspace"), bindings,
+        )
 
     # Resolve and package first. The SDK runtime validates and assembles the
     # selected mechanisms when the caller executes Harness.run().
@@ -47,4 +62,7 @@ def build_harness(path: str | Path) -> BuildPlan:
         if axis == "multi_agent":
             selected.add("none")  # Recursive delegation is disabled for child sessions.
         general[axis] = {key: general[axis][key] for key in sorted(selected)}
-    return BuildPlan(asdict(config), {"general": general}, False)
+    bindings = {axis: tuple(options) for axis, options in general.items()}
+    return BuildPlan(
+        resolved, {"general": general}, False, defaults, ("model", "store"), bindings,
+    )

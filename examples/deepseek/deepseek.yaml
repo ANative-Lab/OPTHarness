@@ -1,0 +1,9 @@
+schema: optharness/harness-v1
+mechanisms:
+  loop: direct
+  planning: none
+  compaction: threshold_summary
+  multi_agent: none
+  memory: none
+max_step: 1
+max_runtime: 120

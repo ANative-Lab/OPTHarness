@@ -138,6 +138,9 @@ def _files(name, version, plan):
             data = re.sub(rb"(?m)^([ \t]*)from optharness\.", rb"\1from " + name.encode() + b"._core.", data)
             compile(data, path, "exec")
         files[private + path] = data
+    # Source checkouts can use LF or CRLF. All bundled runtime sources are text.
+    for path, content in files.items():
+        files[path] = content.replace(b"\r\n", b"\n")
     compile(files[f"{name}/__init__.py"], "__init__.py", "exec")
     return files
 
