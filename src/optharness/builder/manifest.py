@@ -25,21 +25,31 @@ class _Loader(yaml.SafeLoader):
 def validate_config(data: dict, registry: MechanismRegistry) -> HarnessConfig | RepositoryConfig:
     if isinstance(data, dict) and data.get("runtime") in (STRATEGY, "workbuddy-v1"):
         components = registry.repository_components()
-        if "mechanisms" not in data or data.keys() - {f.name for f in fields(RepositoryConfig)}:
-            raise ValueError("Expected repository mechanisms, runtime and optional max_runtime or repair_once")
-        if not isinstance(data["mechanisms"], dict):
+        unknown = data.keys() - {f.name for f in fields(RepositoryConfig)}
+        if unknown:
+            hint = ""
+            if unknown & {"office", "web"}:
+                hint = " See docs/PROFILES.md for archived office/web configurations."
+            raise ValueError(f"Unsupported repository fields: {sorted(unknown)}.{hint}")
+        if not isinstance(data.get("mechanisms"), dict):
             raise ValueError("Expected mechanisms mapping")
+        required = registry.catalog()["repository"]["defaults"].keys()
+        missing = required - data["mechanisms"].keys()
+        if missing:
+            raise ValueError(f"Missing repository mechanisms: {sorted(missing)}")
         components.validate_ids(data["mechanisms"])
         return RepositoryConfig(**{**data, "runtime": STRATEGY})
-    if not isinstance(data, dict) or data.keys() - {f.name for f in fields(HarnessConfig)}:
-        raise ValueError("Unexpected Harness fields")
+    if not isinstance(data, dict):
+        raise ValueError("Expected a Harness mapping")
+    unknown = data.keys() - {f.name for f in fields(HarnessConfig)}
+    if unknown:
+        raise ValueError(f"Unexpected Harness fields: {sorted(unknown)}")
     mechanisms = data.get("mechanisms")
     if not isinstance(mechanisms, dict):
         raise ValueError("Expected mechanisms mapping")
     config = HarnessConfig(**data)
     registry.validate_ids(mechanisms)
-    if mechanisms["multi_agent"] == "embedded_subagent" and mechanisms["loop"] != "react":
-        raise ValueError("embedded_subagent requires loop='react'")
+    registry.validate_general_dependencies(mechanisms)
     for key in ("max_step", "max_tool_calls", "max_context_token"):
         value = getattr(config, key)
         if type(value) is not int or value <= 0:
@@ -50,14 +60,18 @@ def validate_config(data: dict, registry: MechanismRegistry) -> HarnessConfig | 
     return config
 
 
-def load_harness(path: Path, registry: MechanismRegistry) -> HarnessConfig | RepositoryConfig:
+def read_manifest(path: Path) -> dict:
     try:
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid Harness YAML in {path}: {exc}") from exc
     if not isinstance(data, dict) or data.pop("schema", None) != "optharness/harness-v1":
         raise ValueError("Expected schema: optharness/harness-v1")
-    return validate_config(data, registry)
+    return data
+
+
+def load_harness(path: Path, registry: MechanismRegistry) -> HarnessConfig | RepositoryConfig:
+    return validate_config(read_manifest(path), registry)
 
 
 def write_harness(path: Path, config: HarnessConfig | RepositoryConfig,

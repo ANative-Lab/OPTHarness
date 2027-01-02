@@ -1,0 +1,15 @@
+schema: optharness/harness-v1
+runtime: repository-v1
+mechanisms:
+  model: openai_chat
+  execution: react
+  planning: none
+  memory: notebook
+  context: observation_window
+  tools: code_nav
+  skill: repo_change
+  verification: [test_gate, diff_check]
+  stopping: verified
+  retry: backoff
+max_runtime: 1200
+repair_once: false

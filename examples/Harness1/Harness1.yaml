@@ -17,5 +17,3 @@ mechanisms:
   recompose: static
 max_runtime: 14400
 repair_once: false
-office: false
-web: false

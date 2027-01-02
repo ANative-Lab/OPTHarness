@@ -284,7 +284,7 @@ These are OPTHarness adaptations with explicit resource scopes. See [the algorit
 
 ## Use an existing wheel
 
-Each [example folder](examples/) pairs one YAML file with its wheel. The folder name is the Python import name. For example, install [Harness4](examples/Harness4/) and use `from Harness4 import Harness` to import the Pi adapter.
+Each [example folder](examples/) pairs one YAML file with its wheel. For numbered examples, the folder name is the Python import name. For example, install [Harness4](examples/Harness4/) and use `from Harness4 import Harness` to import the Pi adapter.
 
 | Example | Source | Version |
 | --- | --- | --- |
@@ -293,8 +293,11 @@ Each [example folder](examples/) pairs one YAML file with its wheel. The folder 
 | [Harness3](examples/Harness3/) | WorkBuddy Office · Easy | 1.0.0 |
 | [Harness4](examples/Harness4/) | Pi upstream | 1.0.1 |
 | [Harness5](examples/Harness5/) | Codex upstream | 1.0.1 |
+| [DeepSeek](examples/deepseek/) | Direct profile, import `deepseek_profile` | 1.0.0 |
+| [Coding](examples/coding/) | Repository profile, import `coding_profile` | 1.0.0 |
 
-These examples repackage archived wheels under new names. The Pi and Codex YAML files reflect their embedded settings. Install the matching wheel and explicitly set a trusted `OPTHARNESS_BASE_URL`. The wheels include a legacy endpoint, and some settings are incompatible with the current CLI.
+See [profile setup and compatibility](docs/PROFILES.md) and the [Builder contract](docs/BUILD_CONTRACT.md).
+The numbered examples repackage archived wheels under new names. The Pi and Codex YAML files reflect their embedded settings. Install the matching wheel and explicitly set a trusted `OPTHARNESS_BASE_URL`. The wheels include a legacy endpoint, and some settings are incompatible with the current CLI.
 
 If someone sends you an exported wheel, you can use it in your own Python application without cloning OPTHarness or installing the CLI. The wheel includes the resolved configuration, selected mechanisms, registry entries, runtime, and model client. You can leave the original YAML and Git history on the build machine.
 

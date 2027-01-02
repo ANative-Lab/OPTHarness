@@ -26,7 +26,11 @@ class MechanismRegistry:
     @staticmethod
     def catalog() -> dict:
         """Return an independent snapshot of all component definitions and constraints."""
-        return deepcopy(_CATALOG)
+        return {key: deepcopy(_CATALOG[key]) for key in ("general", "repository") if key in _CATALOG}
+
+    @staticmethod
+    def general_requirements() -> dict:
+        return deepcopy(_CATALOG.get("general_requires", {}))
 
     def repository_components(self) -> "MechanismRegistry":
         if self.benchmark not in (None, "workbuddy_code"):
@@ -36,6 +40,17 @@ class MechanismRegistry:
             for name, spec in options.items():
                 result.register(MechanismSpec(axis, name, spec["description"], spec["use_when"]))
         return result
+
+    @staticmethod
+    def validate_general_dependencies(mechanisms):
+        for axis, rules in _CATALOG.get("general_requires", {}).items():
+            name = mechanisms[axis]
+            for target, allowed in rules.get(name, {}).items():
+                if mechanisms[target] not in allowed:
+                    raise ValueError(
+                        f"mechanisms.{axis}={name!r} requires mechanisms.{target} "
+                        f"in {allowed}, got {mechanisms[target]!r}"
+                    )
 
     def validate_ids(self, mechanisms):
         for axis, selection in mechanisms.items():
