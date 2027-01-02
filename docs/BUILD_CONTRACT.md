@@ -14,6 +14,16 @@ credentials, available images or quotas.
 | General (omit runtime) | loop, planning, memory, compaction, multi_agent | max_step 100, max_tool_calls 100, max_context_token 20000, max_runtime 1200 seconds | One registered ID per axis. embedded_subagent requires react. leader_parallel installs its own leader loop. |
 | repository-v1 | model, execution, planning, memory, context, tools, skill, verification, stopping, retry | max_runtime 1200 seconds, repair_once false | One ID per axis except verification, an ordered list of 1–2 distinct IDs. At most one high-cost choice. |
 
+Repository `office` and `web` are optional booleans, both false by default
+and mutually exclusive. `office_light` requires Office mode. Web mode adds
+web_delivery.md to the packaged assets. In code mode, `pi_agent` pairs with
+`pi_coding_tools` and `codex_turn` pairs with `codex_shell`. The respective
+`pi_session` and `codex_read_memory` bindings require their own execution loop.
+Both upstream loops require a patch and complete checks to claim verification.
+The registry exposes `requires_mode`, `require_patch` and component assets.
+The exporter collects selected files and licenses, including optional skill
+resources. [Rebuild examples](PROFILES.md) show the CLI and Python calls.
+
 Mechanism omissions are errors. Select `none` only where explicitly registered.
 Repository preset defaults apply during composition, before the YAML handoff.
 Positive integer limits exclude booleans. Runtime seconds must be positive and

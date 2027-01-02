@@ -24,7 +24,7 @@ optharness = "optharness.cli.main:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-optharness = ["py.typed", "skills/**/*", "out_harness/pi_sdk/*.mjs", "out_harness/pi_sdk/package.json"]
+optharness = ["py.typed", "skills/**/*", "components/upstream/**/*", "out_harness/pi_sdk/*.mjs", "out_harness/pi_sdk/package.json"]
 "optharness.registry" = ["registry.json"]
 "optharness.runtime.node" = ["*.mjs"]
 "optharness.builder" = ["*.mjs"]

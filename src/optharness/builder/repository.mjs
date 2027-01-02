@@ -81,7 +81,17 @@ function validateMechanisms(mechanisms, legacy) {
   }
 }
 
-export function compose(selection = {}, { legacy = false, fromComposer = false } = {}) {
+function submissionGuidance({ legacy, execution, repairOnce, office, web }) {
+  if (legacy) return 'The harness allows one repair attempt after failed verification and compares candidate A and B. Keep the repair focused on reported failures.';
+  if (execution === 'iterative') return 'Submit a complete patch. If checks fail, use verification feedback for up to two focused revisions.';
+  if (!repairOnce) return 'Submit a single complete attempt. The harness verifies the final patch after your response.';
+  return office || web
+    ? 'Submit a complete first attempt. The harness may request one focused correction after failed verification and then rerun the same checks.'
+    : 'Submit a complete first attempt. Failed checks may trigger one focused correction. The harness verifies the final patch after your response.';
+}
+
+export function compose(selection = {}, { legacy = false, fromComposer = false, office = false, web = false, repairOnce = false } = {}) {
+  if (office && web) throw new Error('Cannot select both Office and Web');
   const explicit = fromComposer ? null : legacySelection(selection);
   if (Object.keys(selection.overrides ?? {}).length > 3) {
     throw new Error('Composer may override at most three mechanism axes');
@@ -115,13 +125,26 @@ export function compose(selection = {}, { legacy = false, fromComposer = false }
   if (!legacy && highCost.length > 1) {
     throw new Error(`At most one high-cost option is allowed: ${highCost.join(', ')}`);
   }
+  const mode = office ? 'office' : web ? 'web' : 'code';
+  for (const [axis, component] of Object.entries(components)) {
+    for (const spec of [component].flat()) {
+      if (spec.requires_mode && spec.requires_mode !== mode) {
+        throw new Error(`${axis}=${mechanisms[axis]} requires ${spec.requires_mode} mode`);
+      }
+    }
+  }
   const skillText = skillFiles(components.skill);
   const verificationNames = mechanisms.verification.join(', ');
+  let objective = 'Complete the coding task in /workspace using the provided tools. Inspect relevant repository instructions and implementation before editing.';
+  if (office) objective = 'Complete the Office task in /workspace. Inspect the supplied inputs and follow the task instructions for the deliverables and permitted actions.';
+  if (web) objective = 'Complete the front-end Web task in /workspace using the provided tools. Inspect the entry point, existing stack, project instructions, and supplied assets before editing.';
   const systemPrompt = [
-    'Complete the coding task in /workspace using the provided tools. Inspect relevant repository instructions and implementation before editing.',
+    objective,
     'Use observations to establish behavior, preserve supported inputs, and keep changes focused.',
     'The container has no network. Use installed dependencies and local files. Report missing dependencies with command output.',
-    'The harness collects the complete patch from the original revision, including staged and new files. Keep generated artifacts outside /workspace.',
+    'The harness collects the complete patch from the original revision, including staged and new files. ' + (office || web
+      ? `Save requested ${web ? 'Web ' : ''}deliverables at their specified workspace paths. Keep temporary files outside /workspace.`
+      : 'Keep generated artifacts outside /workspace.'),
     skillText,
     mechanisms.planning === 'case_enumeration' ? 'Keep the generated case IDs visible in the context and use them when recording verification coverage.' : '',
     mechanisms.execution === 'staged' ? 'Call advance_stage with file/function localization before editing. Use it again with a change summary before ending the modification stage.' : '',
@@ -130,15 +153,25 @@ export function compose(selection = {}, { legacy = false, fromComposer = false }
     mechanisms.execution === 'codeact' ? 'Use execute_python for repository actions. Its tool description lists the preloaded functions.' : '',
     mechanisms.planning === 'clarify' ? 'Where there are competing readings, inspect the listed repository evidence first and call record_decision before editing. Without evidence choose the reading most compatible with existing behavior and omit evidence to record the decision as unresolved.' : '',
     `After your first final response the harness runs these verifiers once: ${verificationNames}. Register checks and evidence with the provided tools before finishing.`,
-    legacy ? 'The harness allows one repair attempt after failed verification and compares candidate A and B. Keep the repair focused on reported failures.'
-      : mechanisms.execution === 'iterative'
-        ? 'Submit a complete patch. If checks fail, use verification feedback for up to two focused revisions.'
-        : 'Submit a single complete attempt. The harness verifies the final patch after your response.',
+    submissionGuidance({ legacy, execution: mechanisms.execution, repairOnce, office, web }),
     'When finished, summarize actual changes and checks briefly.',
+    web ? 'Web delivery guidance\n' + skillFiles({files: ['skills/web_delivery.md']}) : '',
   ].filter(Boolean).join('\n\n');
-  return { version: registry.version, legacy, preset: presetName, overrides: normalized.values,
+  // Upstream executions keep their published system prompt and append only the
+  // environment facts and harness protocol that the task container imposes.
+  const harnessPrompt = [
+    'The container has no network. Use installed dependencies and local files.',
+    'The harness collects the complete patch from the original revision, including staged and new files. ' + (office || web
+      ? `Save requested ${web ? 'Web ' : ''}deliverables at their specified workspace paths. Keep temporary files outside /workspace.`
+      : 'Keep generated artifacts outside /workspace.'),
+    `After your first final response the harness runs these verifiers once: ${verificationNames}. Register checks and evidence with the provided tools before finishing.`,
+    submissionGuidance({ legacy, execution: mechanisms.execution, repairOnce, office, web }),
+  ].join('\n\n');
+  return { version: registry.version, legacy, requirePatch: components.execution.require_patch === true,
+    preset: presetName, overrides: normalized.values,
     signals: selection.signals ?? [], presetSignal: selection.preset_signal ?? null,
-    overrideSignals: { ...selection.overrideSignals, ...normalized.signals }, mechanisms, components, skillText, systemPrompt };
+    overrideSignals: { ...selection.overrideSignals, ...normalized.signals }, mechanisms, components, skillText,
+    systemPrompt, harnessPrompt };
 }
 
 export function composeConfig(selection) {
@@ -151,21 +184,31 @@ export function composeConfig(selection) {
   return compose(selection, { legacy });
 }
 
-export function catalog() {
+export function catalog({office = false, web = false} = {}) {
+  const mode = office ? 'office' : web ? 'web' : 'code';
+  const visible = spec => spec && !spec.hidden && (!spec.requires_mode || spec.requires_mode === mode);
+  function available(spec) {
+    return visible(spec) && Object.entries(spec.requires ?? {}).every(([key, ids]) => {
+      const axis = key === 'verification_any' ? 'verification' : key;
+      return ids.some(id => visible(registry.mechanisms[axis]?.[id]));
+    });
+  }
   function visibleConstraints(field, constraints = {}) {
     const entries = Object.entries(constraints).map(([key, choices]) => {
       const axis = key === 'verification_any' ? 'verification' : key;
-      return [key, choices.filter(id => !registry.mechanisms[axis][id].hidden)];
+      return [key, choices.filter(id => available(registry.mechanisms[axis]?.[id]))];
     }).filter(([, ids]) => ids.length);
     return entries.length ? { [field]: Object.fromEntries(entries) } : {};
   }
   const mechanisms = Object.fromEntries(Object.entries(registry.mechanisms)
-    .filter(([, options]) => Object.values(options).some(option => !option.hidden))
+    .filter(([, options]) => Object.values(options).some(available))
     .map(([axis, options]) => [axis,
-    Object.fromEntries(Object.entries(options).filter(([, spec]) => !spec.hidden).map(([name, spec]) => [name, {
+    Object.fromEntries(Object.entries(options).filter(([, spec]) => available(spec)).map(([name, spec]) => [name, {
       description: spec.description,
       use_when: spec.use_when,
       cost: spec.cost,
+      ...(spec.requires_mode ? {requires_mode: spec.requires_mode} : {}),
+      ...(spec.require_patch ? {require_patch: true} : {}),
       ...visibleConstraints('requires', spec.requires),
       ...visibleConstraints('conflicts', spec.conflicts),
     }]))]));

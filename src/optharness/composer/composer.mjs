@@ -23,15 +23,15 @@ Use only the inputs above. Do not use historical scores or diagnostics. Keep the
 Return only JSON:
 {"signals": ["first task requirement", "second task requirement"], "preset": "...", "preset_signal": 1, "overrides": {"<axis>": {"value": ..., "signal": 2}}, "rationale": "one or two sentences"}`;
 
-function taskPayload(taskDir) {
+function taskPayload(taskDir, mode) {
   const instruction = readFileSync(join(taskDir, 'instruction.md'), 'utf8');
   const toml = readFileSync(join(taskDir, 'task.toml'), 'utf8');
   const metadata = Object.fromEntries(['category', 'difficulty', 'complexity', 'role'].map(key =>
     [key, toml.match(new RegExp(`^${key}\\s*=\\s*"([^"\\r\\n]+)"`, 'm'))?.[1] ?? null]));
-  return { task: instruction, metadata, catalog: catalog() };
+  return { task: instruction, metadata, catalog: catalog(mode) };
 }
 
-export function validateChoice(choice) {
+export function validateChoice(choice, {office = false, web = false} = {}) {
   if (!choice || typeof choice.preset !== 'string' || !Object.hasOwn(registry.presets, choice.preset)) {
     throw new Error(`Unknown preset=${JSON.stringify(choice?.preset)}. Select one catalog preset.`);
   }
@@ -70,7 +70,7 @@ export function validateChoice(choice) {
   }));
   const config = { signals: choice.signals, preset_signal: presetSignal, preset: choice.preset,
     overrides, rationale: String(choice.rationale ?? '') };
-  return { config, resolved: compose(config, { fromComposer: true }) };
+  return { config, resolved: compose(config, { fromComposer: true, office, web }) };
 }
 
 function correctionMessage(choice, error) {
@@ -110,7 +110,7 @@ export async function selectComponents({ taskDir, provider, output, office = fal
   if (!['discussion-v1', 'repository-v1'].includes(strategy)) throw new Error('Unknown Composer strategy');
   const spec = strategy === 'discussion-v1'
     ? JSON.parse(readFileSync(new URL('./discussion.json', import.meta.url), 'utf8')) : null;
-  const payload = taskPayload(taskDir);
+  const payload = taskPayload(taskDir, {office, web});
   const systemPrompt = web
     ? prompt.replace('coding harness for one repository task', 'harness for one front-end Web task')
       .replace('The executor makes a single attempt, so choose the configuration you expect to work on the first try.',
@@ -127,7 +127,7 @@ export async function selectComponents({ taskDir, provider, output, office = fal
   if (existsSync(output)) {
     const saved = JSON.parse(readFileSync(output, 'utf8'));
     if (saved.fingerprint !== fingerprint) throw new Error('Composer cache belongs to a different task or configuration');
-    validateChoice(saved);
+    validateChoice(saved, {office, web});
     return saved;
   }
   mkdirSync(dirname(output), { recursive: true });
@@ -143,7 +143,7 @@ export async function selectComponents({ taskDir, provider, output, office = fal
       JSON.stringify(response).replaceAll(provider.apiKey, '[REDACTED]'), 'utf8');
     try {
       const choice = parseObject(response.message.content ?? '');
-      const { config, resolved } = validateChoice(choice);
+      const { config, resolved } = validateChoice(choice, {office, web});
       if (office && !Object.hasOwn(payload.catalog.mechanisms.execution, resolved.mechanisms.execution)) {
         throw new Error('Choose an execution mechanism from the supplied Office catalog');
       }
@@ -161,4 +161,3 @@ export async function selectComponents({ taskDir, provider, output, office = fal
     }
   }
 }
-

@@ -288,23 +288,23 @@ Each [example folder](examples/) pairs one YAML file with its wheel. For numbere
 
 | Example | Source | Version |
 | --- | --- | --- |
-| [Harness1](examples/Harness1/) | WorkBuddy Code R1 · H21 | 1.0.0 |
-| [Harness2](examples/Harness2/) | WorkBuddy Web R2 · H12 | 1.0.0 |
-| [Harness3](examples/Harness3/) | WorkBuddy Office · Easy | 1.0.0 |
-| [Harness4](examples/Harness4/) | Pi upstream | 1.0.1 |
-| [Harness5](examples/Harness5/) | Codex upstream | 1.0.1 |
-| [DeepSeek](examples/deepseek/) | Direct profile, import `deepseek_profile` | 1.0.0 |
-| [Coding](examples/coding/) | Repository profile, import `coding_profile` | 1.0.0 |
+| [Harness1](examples/Harness1/) | WorkBuddy Code R1 · H21 | 1.1.0 |
+| [Harness2](examples/Harness2/) | WorkBuddy Web R2 · H12 | 1.1.0 |
+| [Harness3](examples/Harness3/) | WorkBuddy Office · Easy | 1.1.0 |
+| [Harness4](examples/Harness4/) | Pi agent loop | 1.1.0 |
+| [Harness5](examples/Harness5/) | Historical Codex loop | 1.1.0 |
+| [DeepSeek](examples/deepseek/) | Direct profile, import `deepseek_profile` | 1.1.0 |
+| [Coding](examples/coding/) | Repository profile, import `coding_profile` | 1.1.0 |
 
 See [profile setup and compatibility](docs/PROFILES.md) and the [Builder contract](docs/BUILD_CONTRACT.md).
-The numbered examples repackage archived wheels under new names. The Pi and Codex YAML files reflect their embedded settings. Install the matching wheel and explicitly set a trusted `OPTHARNESS_BASE_URL`. The wheels include a legacy endpoint, and some settings are incompatible with the current CLI.
+All five numbered wheels rebuild directly from YAML with the current SDK and Node.js 22+. See the [rebuild commands](docs/PROFILES.md#rebuild-the-five-numbered-wheels) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 If someone sends you an exported wheel, you can use it in your own Python application without cloning OPTHarness or installing the CLI. The wheel includes the resolved configuration, selected mechanisms, registry entries, runtime, and model client. You can leave the original YAML and Git history on the build machine.
 
-From the repository root, install [Harness1](examples/Harness1/Harness1-1.0.0-py3-none-any.whl) with Python 3.10 or later.
+From the repository root, install [Harness1](examples/Harness1/Harness1-1.1.0-py3-none-any.whl) with Python 3.10 or later.
 
 ```bash
-python -m pip install examples/Harness1/Harness1-1.0.0-py3-none-any.whl
+python -m pip install examples/Harness1/Harness1-1.1.0-py3-none-any.whl
 ```
 
 Import the package and create an instance.

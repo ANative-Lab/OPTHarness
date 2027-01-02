@@ -44,9 +44,13 @@ _COMPONENTS = (
 
 
 def _repository_files(plan: BuildPlan):
-    prefix = ""
     mechanisms = plan.registry["repository"]["mechanisms"]
     assets = set(_COMPONENTS)
+    if plan.config.get("web"):
+        assets.add("components/skills/web_delivery.md")
+    for options in mechanisms.values():
+        for spec in options.values():
+            assets.update(f"components/{path}" for path in spec.get("assets", []))
     for skill in mechanisms["skill"].values():
         assets.update(f"components/{path}" for path in skill["files"])
     # Every execution strategy shares ReAct's observation loop. Keep only the
@@ -138,8 +142,10 @@ def _files(name, version, plan):
             data = re.sub(rb"(?m)^([ \t]*)from optharness\.", rb"\1from " + name.encode() + b"._core.", data)
             compile(data, path, "exec")
         files[private + path] = data
-    # Source checkouts can use LF or CRLF. All bundled runtime sources are text.
+    # Normalize source line endings without changing binary skill assets.
     for path, content in files.items():
+        if Path(path).suffix not in {"", ".py", ".mjs", ".md", ".yaml", ".txt", ".json", ".svg"}:
+            continue
         files[path] = content.replace(b"\r\n", b"\n")
     compile(files[f"{name}/__init__.py"], "__init__.py", "exec")
     return files
@@ -167,7 +173,7 @@ def _write_wheel(path, name, version, plan):
 def export_sdk(yaml_path: str | Path, *, name: str, version: str = "1.0.0",
                output: str | Path = "dist/sdk") -> Path:
     """Validate, assemble and export a frozen SDK. A changed build needs a new version."""
-    if (not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", name)
+    if (not re.fullmatch(r"(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)*|Harness[1-5])", name)
             or keyword.iskeyword(name) or name in sys.stdlib_module_names
             or name in {"optharness", "yaml", "jsonschema"}):
         raise ValueError("Choose a unique lowercase Python package name, e.g. coding_harness_sdk")

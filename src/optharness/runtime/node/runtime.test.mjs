@@ -32,9 +32,9 @@ function configuration(overrides = {}) {
     verification: ['test_gate'], stopping: 'natural', retry: 'none', recompose: 'static', ...overrides } });
 }
 
-function r2(overrides = {}) {
+function r2(overrides = {}, mode = {}) {
   return compose({ mechanisms: { context: 'full', memory: 'none', skill: 'none',
-    stopping: 'natural', ...overrides } });
+    stopping: 'natural', ...overrides } }, mode);
 }
 
 function fakeEnvironment(options = {}, candidate = 0) {
@@ -54,6 +54,7 @@ function fakeEnvironment(options = {}, candidate = 0) {
       const { action, args } = payload;
       const configured = options.pythonResults?.[action];
       let result = configured?.(args, this);
+      if (!result && action === 'project_workflow') result = {guidance: {}, skills: [], skill_files: {}};
       if (!result) result = action === 'contract_evidence' ? { status: 'invalid', reason: 'Changed evidence.' }
         : action === 'repo_map' ? { text: 'pkg.py:1 work()' }
           : action === 'code_chunks' ? { chunks: [{ path: 'pkg.py', start_line: 1, text: 'def work(): return expected' }] }
@@ -134,7 +135,7 @@ test('memory selection changes the tool set and injects saved facts', async () =
 
 test('each skill checks its own evidence and guides the next turn without altering the score', async () => {
   for (const skill of Object.keys(registry.mechanisms.skill)) {
-    const {result, requests} = await scripted(r2({skill}), [
+    const {result, requests} = await scripted(r2({skill}, {office: skill === 'office_light'}), [
       response(null, [call('shell', {command:'patch:A'})]), response('done'),
     ]);
     const reminders = requests[1].messages.filter(item => item.content?.startsWith('Skill evidence'));
@@ -196,14 +197,36 @@ test('opt-in r2 repair reuses the first check and retains B only if it passes mo
   }
 });
 
+test('repository catalogs offer only mode-compatible bindings', () => {
+  const code = catalog().mechanisms;
+  const office = catalog({office: true}).mechanisms;
+  const web = catalog({web: true}).mechanisms;
+  assert.ok(office.skill.office_light);
+  assert.ok(code.execution.pi_agent && code.tools.codex_shell);
+  assert.ok(!code.skill.office_light && !web.skill.office_light);
+  for (const profile of [web, office]) {
+    assert.ok(!profile.execution.pi_agent && !profile.execution.codex_turn);
+    assert.ok(!profile.tools.codex_shell && !profile.memory.pi_session);
+  }
+});
+
 test('all registered IDs can be assembled with their prerequisites', () => {
   for (const [axis, entries] of Object.entries(registry.mechanisms)) {
     for (const [id, spec] of Object.entries(entries)) {
       const mechanisms = { [axis]: axis === 'verification' ? [id] : id };
       if (axis === 'verification') mechanisms.stopping = 'natural';
-      if (id === 'reflection_log') mechanisms.execution = 'reflexion';
-      if (id === 'cases_covered') mechanisms.planning = 'case_enumeration';
-      const resolved = compose({ mechanisms }, { legacy: Boolean(spec.hidden) });
+      function satisfy(entry) {
+        for (const [key, options] of Object.entries(entry.requires ?? {})) {
+          const target = key === 'verification_any' ? 'verification' : key;
+          if (target in mechanisms) continue;
+          mechanisms[target] = target === 'verification' ? [options[0]] : options[0];
+          satisfy(registry.mechanisms[target][options[0]]);
+        }
+      }
+      satisfy(spec);
+      const resolved = compose({ mechanisms }, {
+        legacy: Boolean(spec.hidden), office: spec.requires_mode === 'office',
+      });
       assert.deepEqual(resolved.mechanisms[axis], mechanisms[axis]);
       selectedComponents(resolved);
     }
@@ -997,4 +1020,3 @@ test('r2 caller contract reads original evidence after the workspace file has be
       assert.equal(verifiers.differential({ environment, records: { differentials: [] } }).status, 'skipped');
     } finally { environment.dispose(); }
   });
-

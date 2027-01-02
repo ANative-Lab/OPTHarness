@@ -24,7 +24,7 @@ async function model({messages, tools, retry, purpose, onEvent}) {
   }
 }
 
-function resolve(mechanisms) {
+function resolve({mechanisms, office, web, repairOnce}) {
   const legacy = Object.hasOwn(mechanisms, 'recompose');
   const axes = Object.keys(registry.defaults);
   if (legacy) axes.push('recompose');
@@ -32,7 +32,7 @@ function resolve(mechanisms) {
     throw new Error('Expected exactly these WorkBuddy axes: ' + axes.join(', '));
   }
   if (!Array.isArray(mechanisms.verification)) throw new Error('verification must be an array');
-  return compose({mechanisms}, {legacy});
+  return compose({mechanisms}, {legacy, office, web, repairOnce});
 }
 
 async function handle(request) {
@@ -41,7 +41,7 @@ async function handle(request) {
     if (request.action === 'catalog') return {prompt, catalog: catalog(), defaults: registry.defaults};
     return validateChoice(request.choice).resolved.mechanisms;
   }
-  const resolved = resolve(request.mechanisms);
+  const resolved = resolve(request);
   if (request.action === 'validate') {
     return resolved.mechanisms;
   }
@@ -53,10 +53,6 @@ async function handle(request) {
   const image = resolved.mechanisms.execution === 'best_of_n'
     ? checkedDocker(['inspect', '--format', '{{.Image}}', container]).trim() : undefined;
   const environment = createEnvironment(image, {existingContainer: container});
-  if (request.repairOnce) {
-    resolved.systemPrompt = resolved.systemPrompt.replace('Submit a single complete attempt.',
-      'Submit a complete first attempt. Failed checks may trigger one focused correction.');
-  }
   const repairComposer = async failures => {
     const reply = await model({purpose: 'recompose', retry: () => null, messages: [
       {role: 'system', content: 'Select repair execution, planning, tools, skill and context. Return JSON {"mechanisms":{...}}.'},

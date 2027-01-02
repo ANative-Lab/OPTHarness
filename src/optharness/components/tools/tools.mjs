@@ -194,8 +194,30 @@ export function verifierTools(state) {
   return tools;
 }
 
+// The execution adapters install upstream actions after asynchronous initialization.
+export const piCodingTools = () => [];
+export const codexShell = () => [];
+
 export function controlTools(state) {
   const tools = [];
+  if (state.active?.skill?.initialize && state.projectWorkflow?.skills.length) {
+    tools.push(tool('read_project_skill', 'Read the SKILL.md for a listed project skill.',
+      { path: string }, ['path'], ({path}) => {
+        if (!state.projectWorkflow.skills.some(skill => skill.path === path)) {
+          throw new Error('Choose a path from the project skill catalogue');
+        }
+        return workspaceOperation(state, state.active.skill.action ?? 'project_skill',
+          { path, profile: state.projectWorkflow.profile });
+      }));
+  }
+  if (state.active?.skill.readBundled) {
+    tools.push(tool('read_bundled_skill', 'Open a text file from the bundled official skill, starting with SKILL.md.',
+      { path: string }, ['path'], ({ path }) => state.active.skill.readBundled(path)));
+  }
+  if (state.active?.memory.recallSession) {
+    tools.push(tool('recall_session', 'Find original messages from the Pi session by keyword.',
+      { query: string }, ['query'], ({ query }) => state.active.memory.recallSession(state, query)));
+  }
   if (state.active?.memory.remember) {
     tools.push(tool('remember', 'Store or update one concise task finding under a stable key.',
       { key: string, value: string }, ['key', 'value'], args =>

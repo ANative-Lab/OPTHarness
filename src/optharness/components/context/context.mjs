@@ -1,9 +1,19 @@
 function header(state) {
-  const messages = [{ role: 'system', content: state.resolved.systemPrompt }];
+  // Upstream executions supply their published system prompt in place of the composed one.
+  const messages = [{ role: 'system', content: state.systemPrompt ?? state.resolved.systemPrompt }];
   const notes = Array.isArray(state.notes)
     ? state.notes.map((value, index) => `${index + 1}. ${value}`).join('\n')
     : Object.entries(state.notes).map(([key, value]) => `${key} = ${value}`).join('\n');
   const current = [state.plan ? `Current plan\n${JSON.stringify(state.plan)}` : '',
+    state.resolved.mechanisms.memory === 'codex_read_memory' ? state.upstreamMemoryPrompt : '',
+    // An upstream system prompt already renders project guidance and the skill catalogue.
+    !state.upstreamContext && state.active?.skill?.initialize && Object.keys(state.projectWorkflow?.guidance ?? {}).length
+      ? 'Repository guidance from the initial checkout\n' + JSON.stringify(state.projectWorkflow.guidance) : '',
+    !state.upstreamContext && state.active?.skill?.initialize && state.projectWorkflow?.skills.length
+      ? 'Available project skills. Use read_project_skill for a skill relevant to the task.\n'
+        + (state.projectWorkflow.skillPrompt ?? JSON.stringify(state.projectWorkflow.skills)) : '',
+    state.active?.skill?.readBundled && state.upstreamSkill ? 'Bundled official skill. Use read_bundled_skill when relevant.\n'
+      + JSON.stringify(state.upstreamSkill) : '',
     state.spec ? `Expected behavior specification\n${JSON.stringify(state.spec)}` : '',
     state.readings?.length ? `Plausible readings and distinguishing evidence\n${JSON.stringify(state.readings)}` : '',
     state.decision ? `Recorded interpretation\n${JSON.stringify(state.decision)}` : '',
