@@ -32,6 +32,54 @@ def path_for(value):
     return path
 
 
+PROJECT_WORKFLOWS = {
+    'codex': (('AGENTS.override.md', 'AGENTS.md'), ('.agents/skills',)),
+    'pi': (('AGENTS.md', 'CLAUDE.md'), ('.pi/skills', '.agents/skills')),
+}
+
+
+def read_project_blob(path, limit, base):
+    """Read a bounded Markdown file from the initial checkout."""
+    name = f'{base}:{path}'
+    size = subprocess.run(['git', 'cat-file', '-s', name], cwd=ROOT, capture_output=True)
+    if size.returncode or not size.stdout.strip().isdigit() or int(size.stdout) > limit:
+        return ''
+    data = subprocess.run(['git', 'show', name], cwd=ROOT, capture_output=True, check=True).stdout
+    return data.decode('utf-8', errors='replace').strip()
+
+
+def project_workflow(profile, base, include_skill_files=False):
+    candidates, directories = PROJECT_WORKFLOWS[profile]
+    guidance = {}
+    for candidate in candidates:
+        text = read_project_blob(candidate, 8192, base)
+        if text:
+            guidance[candidate] = text
+            break
+    tracked = subprocess.run(['git', 'ls-tree', '-rz', '--name-only', base, '--', *directories],
+                             cwd=ROOT, capture_output=True, check=True)
+    skills = []
+    skill_files = {}
+    for path in tracked.stdout.decode('utf-8', errors='replace').split('\0'):
+        if len(skills) >= 16 or len(skill_files) >= 32:
+            break
+        direct_markdown = any(Path(path).parent.as_posix() == directory for directory in directories)
+        if not (path.endswith('/SKILL.md') or include_skill_files and direct_markdown and path.endswith('.md')):
+            continue
+        text = read_project_blob(path, 16384, base)
+        if include_skill_files:
+            if text:
+                skill_files[path] = text
+            continue
+        frontmatter = re.match(r'\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)', text, re.S)
+        if not frontmatter:
+            continue
+        description = re.search(r'^description:[ \t]*(\S[^\r\n]*)', frontmatter[1], re.M)
+        skills.append({'path': path, 'name': Path(path).parent.name,
+                       'description': description[1][:240] if description else ''})
+    return {'guidance': guidance, 'skills': skills, **({'skill_files': skill_files} if include_skill_files else {})}
+
+
 def atomic_write(path, text):
     mode = path.stat().st_mode if path.exists() else 0o644
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -426,6 +474,41 @@ def edit_file(path, new_text, lint_python):
 
 def operate(request):
     action, args = request['action'], request['args']
+    base = args.get('base_revision', 'HEAD')
+    # Byte-level file access for upstream tool implementations that bring their own editing logic.
+    if action == 'file_stat':
+        path = path_for(args['path'])
+        return {'exists': path.exists(), 'file': path.is_file(),
+                'readable': os.access(path, os.R_OK), 'writable': os.access(path, os.W_OK)}
+    if action == 'file_read':
+        path = path_for(args['path'])
+        if not path.is_file():
+            raise ValueError(f'No such file: {args["path"]}')
+        return {'content': base64.b64encode(path.read_bytes()).decode('ascii')}
+    if action == 'file_write':
+        path = path_for(args['path'])
+        atomic_write(path, base64.b64decode(args['content'], validate=True).decode('utf-8'))
+        return {'written': str(path.relative_to(ROOT))}
+    if action == 'file_remove':
+        path = path_for(args['path'])
+        if not path.is_file():
+            raise ValueError("Expected a workspace file")
+        path.unlink()
+        return {'removed': str(path.relative_to(ROOT))}
+    if action == 'project_workflow':
+        return project_workflow(args['profile'], base, args.get('include_skill_files', False))
+    if action == 'pi_project_skill':
+        text = project_workflow('pi', base, True)['skill_files'].get(args['path'])
+        if text is None:
+            raise ValueError('Skill is absent from the initial checkout')
+        return {'path': args['path'], 'text': text}
+    if action == 'project_skill':
+        profile = project_workflow(args['profile'], base)
+        if not any(skill['path'] == args['path'] for skill in profile['skills']):
+            raise ValueError('Skill is absent from the project skill catalogue')
+        return {'path': args['path'], 'text': read_project_blob(args['path'], 16384, base)}
+    if action == 'codex_memory_summary':
+        return {'summary': read_project_blob('.codex/memories/memory_summary.md', 16000, base)}
     if action == 'execute_python':
         return execute_python(args)
     if action == 'public_interface':

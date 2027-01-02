@@ -42,12 +42,14 @@ def _budget(seconds):
 
 
 @contextmanager
-def _workspace(image):
+def _workspace(image, *, web=False):
     if not isinstance(image, str) or not image.strip() or image.startswith("-"):
         raise ValueError("Repository YAML requires image=<local Docker image with a Git checkout in /workspace>")
     container = subprocess.check_output([
         "docker", "run", "--pull=never", "--network=none", "--cap-drop=ALL",
-        "--security-opt=no-new-privileges", "--pids-limit=128", "--memory=1g",
+        "--security-opt=no-new-privileges",
+        *(["--pids-limit=512", "--memory=6g", "-e", "PYTHONDONTWRITEBYTECODE=1"]
+          if web else ["--pids-limit=128", "--memory=1g"]),
         "-d", image, "sleep", "infinity",
     ], text=True).strip()
     try:
@@ -73,7 +75,7 @@ class ConfiguredHarness:
         if isinstance(self.config, repository.RepositoryConfig):
             if store is not None:
                 raise ValueError("Repository components manage their own workspace and memory")
-            with _workspace(image) as container:
+            with _workspace(image, web=self.config.web) as container:
                 return self._run_repository(task, container, difficulty, return_patch=True)
         if image is not None or difficulty is not None:
             raise ValueError("image and difficulty are only valid for repository YAML")

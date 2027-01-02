@@ -1,4 +1,4 @@
-"""Repository mechanisms use the OPTHarness host for all model requests."""
+"""Repository mechanisms use the OptHarness host for all model requests."""
 from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
@@ -74,17 +74,26 @@ class RepositoryConfig:
     runtime: str = STRATEGY
     max_runtime: float = 1200
     repair_once: bool = False
+    office: bool = False
+    web: bool = False
 
     def __post_init__(self):
         if self.runtime != STRATEGY or not isinstance(self.mechanisms, dict):
             raise ValueError("Invalid Repository runtime or mechanisms")
         if type(self.max_runtime) not in (int, float) or not 0 < self.max_runtime < math.inf:
             raise ValueError("Expected a positive finite max_runtime")
+        if type(self.office) is not bool or type(self.web) is not bool:
+            raise ValueError("office and web must be booleans")
+        if self.office and self.web:
+            raise ValueError("office and web are mutually exclusive")
         if type(self.repair_once) is not bool or (self.repair_once and (
             "recompose" in self.mechanisms or self.mechanisms.get("execution") == "iterative"
         )):
             raise ValueError("repair_once must be boolean and cannot combine with legacy or iterative repair")
-        self.mechanisms = exchange({"action": "validate", "mechanisms": self.mechanisms})
+        self.mechanisms = exchange({
+            "action": "validate", "mechanisms": self.mechanisms,
+            "office": self.office, "web": self.web, "repairOnce": self.repair_once,
+        })
 
 
 def public_metadata(sample):
@@ -112,5 +121,5 @@ def execute(task, config, container, model, usage, *, difficulty=None, return_pa
 
     return exchange({"action": "run", "container": container, "returnPatch": return_patch,
                      "instruction": task, "model": model.model, "repairOnce": config.repair_once,
-                     "difficulty": difficulty,
+                     "difficulty": difficulty, "office": config.office, "web": config.web,
                      "mechanisms": config.mechanisms}, complete, config.max_runtime)

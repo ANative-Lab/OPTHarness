@@ -63,7 +63,11 @@ export function selectedComponents(resolved, componentOverrides = {}) {
     return implementation;
   });
   selected.verificationNames = resolved.mechanisms.verification;
-  selected.initializeContext = contextStrategies.initialize;
+  selected.initializeContext = async state => {
+    await contextStrategies.initialize(state);
+    await selected.skill.initialize?.(state);
+    await selected.memory.initialize?.(state);
+  };
   return selected;
 }
 
@@ -122,6 +126,12 @@ async function runVerificationPass(state, selected) {
     }
   }
   const summary = sumVerification(results);
+  if (state.resolved.requirePatch && summary.status === 'passed') {
+    if (!state.submissionPatch?.trim() || results.some(item => item.status === 'skipped')) {
+      summary.status = 'unverified';
+      summary.reason = 'Upstream coding requires a submitted change and complete checks.';
+    }
+  }
   summary.stopAllowed = Boolean(selected.stopping(state, summary));
   summary.skill = selected.skill.report(state, summary);
   state.event({ type: 'stopping_decision', allowed: summary.stopAllowed, skill: summary.skill });
@@ -341,7 +351,7 @@ async function runSingleAttempt({ instruction, provider, resolved, environment, 
   }
   return { runtime: 'native', model: provider.model, preset: resolved.preset,
     overrides: resolved.overrides, signals: resolved.signals, preset_signal: resolved.presetSignal,
-    override_signals: resolved.overrideSignals, mechanisms: resolved.mechanisms, systemPrompt: resolved.systemPrompt,
+    override_signals: resolved.overrideSignals, mechanisms: resolved.mechanisms, systemPrompt: state.systemPrompt ?? resolved.systemPrompt,
     seconds: (Date.now() - began) / 1000, rounds: state.rounds, tool_calls: state.toolCalls,
     tool_budget: state.toolBudget, budget_reached: state.budgetReached, stopReason: state.stopReason,
     finalAnswer: state.finalAnswer, error, infrastructure_error: infrastructureError, plan: state.plan,

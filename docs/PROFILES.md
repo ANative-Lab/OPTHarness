@@ -1,26 +1,48 @@
 # Running and rebuilding example profiles
 
-The numbered wheels freeze their original runtimes. Use the editable profiles
-for new builds. **Before using any numbered wheel with real credentials, set a
-trusted `OPTHARNESS_BASE_URL` explicitly.** The historical clients contain a legacy
-endpoint. The offline script uses a local scripted client with no credentials. The [build contract](BUILD_CONTRACT.md) defines supported axes.
+All seven profiles ship as version 1.1.0. The current Builder reads their YAML
+and packages the selected implementations from the installed SDK. No older
+wheel is needed. Set a trusted `OPTHARNESS_BASE_URL` before using an online
+model. Historical 1.0.x wheels contained a legacy endpoint.
 
-| Profile | Current Builder | Installed smoke result | Migration |
+| Profile | Current Builder | Installed smoke result | What the profile selects |
 | --- | --- | --- | --- |
-| [Harness1](../examples/Harness1) | Yes, legacy repository mode | 3/3 | Removed disabled office and web flags. Keep static recomposition for the historical verification set. Re-export under a new name. |
-| [Harness2](../examples/Harness2) | Archived | 2/2 | The original web mode is enabled. Keep the wheel for that behavior. Removing both flags creates a different repository-only profile. |
-| [Harness3](../examples/Harness3) | Archived | 1/1 | Requires Office mode and office_light. Retain the wheel and a compatible image. |
-| [Harness4](../examples/Harness4) | Archived | 1/1 | Requires pi_agent, pi_session, pi_coding_tools and pi_official_skills. Keep the original Pi bindings together. |
-| [Harness5](../examples/Harness5) | Archived | 1/1 | Requires codex_turn, codex_read_memory, codex_shell and codex_official_skill. The coding profile below uses project components. |
+| [Harness1](../examples/Harness1) | Yes | 3/3 | Reflexion, case enumeration and static recomposition for the legacy verification set. |
+| [Harness2](../examples/Harness2) | Yes | 2/2 | Web mode, a delivery guide, self-planning and one optional repair. |
+| [Harness3](../examples/Harness3) | Yes | 1/1 | Office mode with the office_light delivery skill and shell. |
+| [Harness4](../examples/Harness4) | Yes | 1/1 | Pi agent loop, in-memory session, project skills and coding tools. |
+| [Harness5](../examples/Harness5) | Yes | 1/1 | Historical Codex loop, memory prompt, project and bundled skills, shell and patch adapter. |
 | [DeepSeek](../examples/deepseek) | Yes | 12 × 3 returned 36 | Direct single-turn generation. Select the provider at runtime. |
 | [Coding](../examples/coding) | Yes | 2/2 | A Codex-style repository workflow built from OptHarness ReAct, notebook, code navigation and review gates. |
 
 Counts are checks passed on a single scripted marker-file task, not benchmark
 scores. These runs exercise packaging, tool dispatch, patch collection and
 verification. They do not measure live model quality, browser rendering,
-Office file processing or parity with upstream agents. The four archived YAMLs
-describe the original packages. Enabling those modes in a new build requires
-porting the corresponding runtime and assets first. Unknown IDs fail validation.
+Office file processing or parity with upstream agents. See the [third-party notices](../THIRD_PARTY_NOTICES.md)
+for pinned sources and licenses. Real Web or Office tasks require the relevant
+assets, browser or document tools in the trusted image. Web mode allows up to
+6 GiB and 512 processes. Other profiles allow 1 GiB and 128 processes. Network
+access remains disabled in the task container. Project instructions, skills and
+memory can become model input. Run only with an authorized provider and image.
+
+## Rebuild the five numbered wheels
+
+Use the current development SDK, Python 3.10+ and Node.js 22+. From the
+checkout root, run the following in Bash. Neither Docker nor keys are needed
+to export. The names preserve existing imports.
+
+```bash
+for n in 1 2 3 4 5; do
+  optharness export --yaml "examples/Harness$n/Harness$n.yaml" \
+    --name "Harness$n" --version 1.1.0 --output dist/numbered
+done
+python -m pip install --no-index --no-deps dist/numbered/*.whl
+```
+
+To customize a profile, copy the YAML, edit it and use a new lowercase
+package name or version. For example, set `memory: none` in Harness4 to omit
+the Pi session module. The Builder preserves explicit selections and rejects
+incompatible pairs. See the [composition rules](BUILD_CONTRACT.md).
 
 ## Install and run
 
@@ -80,7 +102,7 @@ All review responses are deterministic. No remote model or UI is involved.
 python scripts/smoke_profiles.py --image "$TRUSTED_IMAGE" coding_profile Harness1 Harness2 Harness3 Harness4 Harness5
 ```
 
-## Rebuild from YAML
+## Rebuild all profiles from Python
 
 Run with the development SDK installed. Use a fresh version after editing a profile.
 The export includes the fixed runtime and selected registry entries. Install
@@ -89,9 +111,11 @@ the resulting wheel separately from the development checkout.
 ```python
 from optharness.sdk import export_sdk
 
+for number in range(1, 6):
+    name = f"Harness{number}"
+    print(export_sdk(f"examples/{name}/{name}.yaml", name=name, version="1.1.0"))
 for name in ("deepseek", "coding"):
-    print(export_sdk(f"examples/{name}/{name}.yaml", name=f"{name}_profile"))
-print(export_sdk("examples/Harness1/Harness1.yaml", name="legacy_one"))
+    print(export_sdk(f"examples/{name}/{name}.yaml", name=f"{name}_profile", version="1.1.0"))
 ```
 
 ```bash

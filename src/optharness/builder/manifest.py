@@ -27,10 +27,7 @@ def validate_config(data: dict, registry: MechanismRegistry) -> HarnessConfig | 
         components = registry.repository_components()
         unknown = data.keys() - {f.name for f in fields(RepositoryConfig)}
         if unknown:
-            hint = ""
-            if unknown & {"office", "web"}:
-                hint = " See docs/PROFILES.md for archived office/web configurations."
-            raise ValueError(f"Unsupported repository fields: {sorted(unknown)}.{hint}")
+            raise ValueError(f"Unsupported repository fields: {sorted(unknown)}")
         if not isinstance(data.get("mechanisms"), dict):
             raise ValueError("Expected mechanisms mapping")
         required = registry.catalog()["repository"]["defaults"].keys()

@@ -30,10 +30,11 @@ def public_catalog() -> dict:
                 entry = {
                     "description": spec["description"],
                     "implementation": spec.get("implementation", name),
-                    "assets": spec.get("files", []),
+                    "assets": spec.get("files", []) + spec.get("assets", []),
                 }
-                if "cost" in spec:
-                    entry["cost"] = spec["cost"]
+                for key in ("requires_mode", "require_patch", "cost"):
+                    if key in spec:
+                        entry[key] = spec[key]
                 for key in ("requires", "conflicts"):
                     rules = spec.get(key, {})
                     if runtime == "general" and key == "requires":
